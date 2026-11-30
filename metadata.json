@@ -1,0 +1,8 @@
+{
+  "name": "Remix BossX Masternode",
+  "description": "Website modern BossX dengan konsep masternode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

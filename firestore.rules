@@ -1,0 +1,652 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny all reads and writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable security primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasMatchingRefereeStake(userId, stakeAmount) {
+      return exists(/databases/$(database)/documents/masternodeStates/$(userId))
+        && (
+          (
+            get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys.size() > 0
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys[0].stakeAmount == stakeAmount
+          )
+          || get(/databases/$(database)/documents/masternodeStates/$(userId)).data.activeStakeAmount == stakeAmount
+        );
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'username',
+          'email',
+          'photoURL',
+          'authProvider',
+          'validatorUid',
+          'theme',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'username',
+          'email',
+          'photoURL',
+          'authProvider',
+          'validatorUid',
+          'theme',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.username is string
+        && data.username.size() <= 32
+        && data.username.matches('^[a-zA-Z0-9_]*$')
+        && data.email is string
+        && data.email.size() <= 160
+        && data.photoURL is string
+        && data.photoURL.size() <= 500
+        && data.authProvider in ['google', 'email', 'username']
+        && data.validatorUid is string
+        && data.validatorUid.size() >= 1
+        && data.validatorUid.size() <= 24
+        && data.validatorUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.theme in ['dark', 'light']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidValidatorDirectory(data) {
+      return data.keys().hasAll([
+          'uid',
+          'validatorUid',
+          'displayName',
+          'photoURL',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'validatorUid',
+          'displayName',
+          'photoURL',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.validatorUid is string
+        && data.validatorUid.size() >= 1
+        && data.validatorUid.size() <= 24
+        && data.validatorUid.matches('^[a-z0-9_\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.photoURL is string
+        && data.photoURL.size() <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMasternodeState(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'activeKeyCode',
+          'activeStakeAmount',
+          'isRunning',
+          'hasStarted',
+          'contractStartedAt',
+          'remainingSeconds',
+          'sessionReward',
+          'pendingReward',
+          'autoClaimSeconds',
+          'autoClaimCount',
+          'totalAutoClaimed',
+          'usdtBalance',
+          'bossxBalance',
+          'btcBalance',
+          'lastTickAt',
+          'lastStoppedAtMs',
+          'dailyActivations',
+          'claimHistory',
+          'accessKeys',
+          'logs',
+          'depositHistory',
+          'withdrawalHistory',
+          'marketHistory',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'activeKeyCode',
+          'activeStakeAmount',
+          'isRunning',
+          'hasStarted',
+          'contractStartedAt',
+          'remainingSeconds',
+          'sessionReward',
+          'pendingReward',
+          'autoClaimSeconds',
+          'autoClaimCount',
+          'totalAutoClaimed',
+          'usdtBalance',
+          'bossxBalance',
+          'btcBalance',
+          'lastTickAt',
+          'lastStoppedAtMs',
+          'dailyActivations',
+          'claimHistory',
+          'accessKeys',
+          'logs',
+          'depositHistory',
+          'withdrawalHistory',
+          'marketHistory',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.activeKeyCode is string
+        && data.activeKeyCode.size() <= 64
+        && data.activeStakeAmount is number
+        && data.activeStakeAmount >= 0
+        && data.isRunning is bool
+        && data.hasStarted is bool
+        && data.contractStartedAt is number
+        && data.contractStartedAt >= 0
+        && data.remainingSeconds is number
+        && data.remainingSeconds >= 0
+        && data.remainingSeconds <= 40000000
+        && data.sessionReward is number
+        && data.sessionReward >= 0
+        && data.pendingReward is number
+        && data.pendingReward >= 0
+        && data.autoClaimSeconds is number
+        && data.autoClaimSeconds >= 0
+        && data.autoClaimSeconds <= 60
+        && data.autoClaimCount is number
+        && data.autoClaimCount >= 0
+        && data.totalAutoClaimed is number
+        && data.totalAutoClaimed >= 0
+        && data.usdtBalance is number
+        && data.usdtBalance >= 0
+        && data.bossxBalance is number
+        && data.bossxBalance >= 0
+        && data.btcBalance is number
+        && data.btcBalance >= 0
+        && data.lastTickAt is number
+        && data.lastTickAt >= 0
+        && data.lastStoppedAtMs is number
+        && data.lastStoppedAtMs >= 0
+        && data.dailyActivations is list
+        && data.dailyActivations.size() <= 90
+        && (data.dailyActivations.size() == 0 || data.dailyActivations[0] is map)
+        && data.claimHistory is list
+        && data.claimHistory.size() <= 100
+        && (data.claimHistory.size() == 0 || data.claimHistory[0] is map)
+        && data.accessKeys is list
+        && data.accessKeys.size() <= 10
+        && (data.accessKeys.size() == 0 || data.accessKeys[0] is map)
+        && data.logs is list
+        && data.logs.size() <= 120
+        && (data.logs.size() == 0 || data.logs[0] is map)
+        && data.depositHistory is list
+        && data.depositHistory.size() <= 100
+        && (data.depositHistory.size() == 0 || data.depositHistory[0] is map)
+        && data.withdrawalHistory is list
+        && data.withdrawalHistory.size() <= 100
+        && (data.withdrawalHistory.size() == 0 || data.withdrawalHistory[0] is map)
+        && data.marketHistory is list
+        && data.marketHistory.size() <= 100
+        && (data.marketHistory.size() == 0 || data.marketHistory[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidP2PTransfer(data) {
+      return data.keys().hasAll([
+          'id',
+          'senderUid',
+          'senderValidatorUid',
+          'senderDisplayName',
+          'recipientUid',
+          'recipientValidatorUid',
+          'recipientDisplayName',
+          'asset',
+          'amount',
+          'note',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'senderUid',
+          'senderValidatorUid',
+          'senderDisplayName',
+          'recipientUid',
+          'recipientValidatorUid',
+          'recipientDisplayName',
+          'asset',
+          'amount',
+          'note',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id.size() >= 1
+        && data.id.size() <= 128
+        && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.senderUid is string
+        && data.senderUid.size() >= 1
+        && data.senderUid.size() <= 128
+        && data.senderUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.senderValidatorUid is string
+        && data.senderValidatorUid.size() >= 1
+        && data.senderValidatorUid.size() <= 24
+        && data.senderValidatorUid.matches('^[a-z0-9_\\-]+$')
+        && data.senderDisplayName is string
+        && data.senderDisplayName.size() >= 1
+        && data.senderDisplayName.size() <= 80
+        && data.recipientUid is string
+        && data.recipientUid.size() >= 1
+        && data.recipientUid.size() <= 128
+        && data.recipientUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.recipientValidatorUid is string
+        && data.recipientValidatorUid.size() >= 1
+        && data.recipientValidatorUid.size() <= 24
+        && data.recipientValidatorUid.matches('^[a-z0-9_\\-]+$')
+        && data.recipientDisplayName is string
+        && data.recipientDisplayName.size() >= 1
+        && data.recipientDisplayName.size() <= 80
+        && data.asset == 'BOSSX'
+        && data.amount is number
+        && data.amount >= 0.01
+        && data.amount <= 100000000
+        && data.note is string
+        && data.note.size() <= 140
+        && data.status in ['sent', 'claimed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReferral(data) {
+      return data.keys().hasAll([
+          'refereeUid',
+          'refereeValidatorUid',
+          'refereeDisplayName',
+          'referrerUid',
+          'referrerValidatorUid',
+          'referrerDisplayName',
+          'refereeStakeAmount',
+          'rewardBossx',
+          'rewardStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'refereeUid',
+          'refereeValidatorUid',
+          'refereeDisplayName',
+          'referrerUid',
+          'referrerValidatorUid',
+          'referrerDisplayName',
+          'refereeStakeAmount',
+          'rewardBossx',
+          'rewardStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.refereeUid is string
+        && data.refereeUid.size() >= 1
+        && data.refereeUid.size() <= 128
+        && data.refereeUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.refereeValidatorUid is string
+        && data.refereeValidatorUid.size() >= 1
+        && data.refereeValidatorUid.size() <= 24
+        && data.refereeValidatorUid.matches('^[a-z0-9_\\-]+$')
+        && data.refereeDisplayName is string
+        && data.refereeDisplayName.size() >= 1
+        && data.refereeDisplayName.size() <= 80
+        && data.referrerUid is string
+        && data.referrerUid.size() >= 1
+        && data.referrerUid.size() <= 128
+        && data.referrerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.referrerValidatorUid is string
+        && data.referrerValidatorUid.size() >= 1
+        && data.referrerValidatorUid.size() <= 24
+        && data.referrerValidatorUid.matches('^[a-z0-9_\\-]+$')
+        && data.referrerDisplayName is string
+        && data.referrerDisplayName.size() >= 1
+        && data.referrerDisplayName.size() <= 80
+        && data.refereeStakeAmount is number
+        && data.refereeStakeAmount >= 0
+        && data.refereeStakeAmount <= 100000000
+        && data.rewardBossx is number
+        && data.rewardBossx >= 0
+        && data.rewardBossx <= 5000000
+        && data.rewardBossx >= (data.refereeStakeAmount * 0.05) - 0.000001
+        && data.rewardBossx <= (data.refereeStakeAmount * 0.05) + 0.000001
+        && data.rewardStatus in ['pending', 'claimed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSquarePost(data) {
+      return data.keys().hasAll([
+          'id',
+          'authorUid',
+          'authorValidatorUid',
+          'authorDisplayName',
+          'authorPhotoURL',
+          'content',
+          'sentiment',
+          'assetTag',
+          'visibility',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'authorUid',
+          'authorValidatorUid',
+          'authorDisplayName',
+          'authorPhotoURL',
+          'content',
+          'sentiment',
+          'assetTag',
+          'visibility',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id.size() >= 1
+        && data.id.size() <= 128
+        && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.authorUid is string
+        && data.authorUid == request.auth.uid
+        && data.authorUid.size() >= 1
+        && data.authorUid.size() <= 128
+        && data.authorUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.authorValidatorUid is string
+        && data.authorValidatorUid.size() >= 1
+        && data.authorValidatorUid.size() <= 24
+        && data.authorValidatorUid.matches('^[a-z0-9_\\-]+$')
+        && data.authorDisplayName is string
+        && data.authorDisplayName.size() >= 1
+        && data.authorDisplayName.size() <= 80
+        && data.authorPhotoURL is string
+        && data.authorPhotoURL.size() <= 500
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 500
+        && data.sentiment in ['bullish', 'bearish', 'neutral']
+        && data.assetTag in ['BOSSX', 'BTC', 'ETH', 'BNB', 'SOL', 'TRX', 'GENERAL']
+        && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && isOwner(userId)
+        && incoming().uid == existing().uid
+        && incoming().authProvider == existing().authProvider
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'username',
+          'email',
+          'photoURL',
+          'validatorUid',
+          'theme',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /validatorDirectory/{validatorUid} {
+      allow get: if isValidId(validatorUid) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(validatorUid)
+        && isSignedIn()
+        && isValidValidatorDirectory(incoming())
+        && incoming().validatorUid == validatorUid
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(validatorUid)
+        && isValidValidatorDirectory(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().validatorUid == existing().validatorUid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'photoURL',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /masternodeStates/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidMasternodeState(incoming())
+        && incoming().ownerId == userId
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidMasternodeState(incoming())
+        && isOwner(userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeKeyCode',
+          'activeStakeAmount',
+          'isRunning',
+          'hasStarted',
+          'contractStartedAt',
+          'remainingSeconds',
+          'sessionReward',
+          'pendingReward',
+          'autoClaimSeconds',
+          'autoClaimCount',
+          'totalAutoClaimed',
+          'usdtBalance',
+          'bossxBalance',
+          'btcBalance',
+          'lastTickAt',
+          'lastStoppedAtMs',
+          'dailyActivations',
+          'claimHistory',
+          'accessKeys',
+          'logs',
+          'depositHistory',
+          'withdrawalHistory',
+          'marketHistory',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /p2pTransfers/{transferId} {
+      allow get: if isValidId(transferId)
+        && isSignedIn()
+        && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.senderUid == request.auth.uid || resource.data.recipientUid == request.auth.uid);
+      allow create: if isValidId(transferId)
+        && isSignedIn()
+        && isValidP2PTransfer(incoming())
+        && incoming().id == transferId
+        && incoming().senderUid == request.auth.uid
+        && incoming().recipientUid != request.auth.uid
+        && incoming().status == 'sent'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/validatorDirectory/$(incoming().recipientValidatorUid))
+        && get(/databases/$(database)/documents/validatorDirectory/$(incoming().recipientValidatorUid)).data.uid == incoming().recipientUid
+        && getAfter(/databases/$(database)/documents/masternodeStates/$(request.auth.uid)).data.bossxBalance
+          <= get(/databases/$(database)/documents/masternodeStates/$(request.auth.uid)).data.bossxBalance - incoming().amount + 0.000001;
+      allow update: if isSignedIn()
+        && isValidId(transferId)
+        && isValidP2PTransfer(incoming())
+        && existing().recipientUid == request.auth.uid
+        && existing().status == 'sent'
+        && incoming().status == 'claimed'
+        && incoming().id == existing().id
+        && incoming().senderUid == existing().senderUid
+        && incoming().senderValidatorUid == existing().senderValidatorUid
+        && incoming().senderDisplayName == existing().senderDisplayName
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().recipientValidatorUid == existing().recipientValidatorUid
+        && incoming().recipientDisplayName == existing().recipientDisplayName
+        && incoming().asset == existing().asset
+        && incoming().amount == existing().amount
+        && incoming().note == existing().note
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && getAfter(/databases/$(database)/documents/masternodeStates/$(request.auth.uid)).data.bossxBalance
+          <= get(/databases/$(database)/documents/masternodeStates/$(request.auth.uid)).data.bossxBalance + existing().amount + 0.000001;
+      allow delete: if false;
+    }
+
+    match /referrals/{userId} {
+      allow get: if isValidId(userId)
+        && isSignedIn()
+        && (userId == request.auth.uid || (resource != null && (existing().refereeUid == request.auth.uid || existing().referrerUid == request.auth.uid)));
+      allow list: if isSignedIn()
+        && (resource.data.refereeUid == request.auth.uid || resource.data.referrerUid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidReferral(incoming())
+        && incoming().refereeUid == userId
+        && incoming().referrerUid != userId
+        && incoming().rewardStatus == 'pending'
+        && (
+          incoming().refereeStakeAmount == 0
+          || (
+            incoming().refereeStakeAmount >= 10
+            && hasMatchingRefereeStake(userId, incoming().refereeStakeAmount)
+          )
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/validatorDirectory/$(incoming().referrerValidatorUid))
+        && get(/databases/$(database)/documents/validatorDirectory/$(incoming().referrerValidatorUid)).data.uid == incoming().referrerUid;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidReferral(incoming())
+        && incoming().refereeUid == existing().refereeUid
+        && incoming().refereeValidatorUid == existing().refereeValidatorUid
+        && incoming().refereeDisplayName == existing().refereeDisplayName
+        && incoming().referrerUid == existing().referrerUid
+        && incoming().referrerValidatorUid == existing().referrerValidatorUid
+        && incoming().referrerDisplayName == existing().referrerDisplayName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().rewardStatus == 'pending'
+        && (
+          // Action 1: Referee unlocks 5% bonus once they purchase/activate an Access Key
+          (
+            existing().refereeUid == request.auth.uid
+            && existing().refereeStakeAmount == 0
+            && existing().rewardBossx == 0
+            && incoming().rewardStatus == 'pending'
+            && incoming().refereeStakeAmount >= 10
+            && hasMatchingRefereeStake(userId, incoming().refereeStakeAmount)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'refereeStakeAmount',
+              'rewardBossx',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Referrer claims unlocked 5% bonus into BossX wallet balance
+          (
+            existing().referrerUid == request.auth.uid
+            && existing().rewardBossx > 0
+            && incoming().rewardStatus == 'claimed'
+            && incoming().refereeStakeAmount == existing().refereeStakeAmount
+            && incoming().rewardBossx == existing().rewardBossx
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'rewardStatus',
+              'updatedAt'
+            ])
+            && getAfter(/databases/$(database)/documents/masternodeStates/$(request.auth.uid)).data.bossxBalance
+              <= get(/databases/$(database)/documents/masternodeStates/$(request.auth.uid)).data.bossxBalance + existing().rewardBossx + 0.000001
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /squarePosts/{postId} {
+      allow get: if isValidId(postId)
+        && isSignedIn()
+        && existing().visibility == 'public';
+      allow list: if isSignedIn()
+        && resource.data.visibility == 'public';
+      allow create: if isValidId(postId)
+        && isSignedIn()
+        && isValidSquarePost(incoming())
+        && incoming().id == postId
+        && incoming().authorUid == request.auth.uid
+        && incoming().visibility == 'public'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(postId)
+        && isSignedIn()
+        && existing().authorUid == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,564 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private validator account profile and identity settings for a BossX Masternode user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the validator header and profile.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "username": {
+          "type": "string",
+          "description": "Optional handle used for username-based login.",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_]*$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address associated with the Firebase Auth account.",
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Profile avatar URL.",
+          "maxLength": 500
+        },
+        "authProvider": {
+          "type": "string",
+          "description": "Primary authentication method chosen by the user.",
+          "enum": ["google", "email", "username"]
+        },
+        "validatorUid": {
+          "type": "string",
+          "description": "Short validator identifier displayed in the UI.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "theme": {
+          "type": "string",
+          "description": "Preferred UI color theme.",
+          "enum": ["dark", "light"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "username",
+        "email",
+        "photoURL",
+        "authProvider",
+        "validatorUid",
+        "theme",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ValidatorDirectoryEntry": {
+      "title": "ValidatorDirectoryEntry",
+      "description": "Non-PII public lookup record mapping lowercase @uid handles to Firebase Auth UIDs for Peer-to-Peer BOSSX transfers.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the validator account.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "validatorUid": {
+          "type": "string",
+          "description": "Lowercase validator @uid handle used as document ID.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name shown when confirming recipient @uid.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional public avatar URL.",
+          "maxLength": 500
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when directory entry was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "validatorUid",
+        "displayName",
+        "photoURL",
+        "updatedAt"
+      ]
+    },
+    "MasternodeState": {
+      "title": "MasternodeState",
+      "description": "Per-user BossX Masternode balances, Access Keys, validation state, and logs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the masternode state owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeKeyCode": {
+          "type": "string",
+          "description": "Currently redeemed Access Key code or empty string when none.",
+          "maxLength": 64
+        },
+        "activeStakeAmount": {
+          "type": "number",
+          "description": "Active BossX stake amount."
+        },
+        "isRunning": {
+          "type": "boolean",
+          "description": "Whether validation is currently active."
+        },
+        "hasStarted": {
+          "type": "boolean",
+          "description": "Whether the 40M-second validation contract has started."
+        },
+        "contractStartedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when the contract started, or 0 if not started."
+        },
+        "remainingSeconds": {
+          "type": "number",
+          "description": "Remaining seconds on the validation contract."
+        },
+        "sessionReward": {
+          "type": "number",
+          "description": "Current 60s cycle accumulated reward."
+        },
+        "pendingReward": {
+          "type": "number",
+          "description": "Claimable validation reward balance."
+        },
+        "autoClaimSeconds": {
+          "type": "number",
+          "description": "Seconds until the next auto-claim cycle."
+        },
+        "autoClaimCount": {
+          "type": "number",
+          "description": "Completed auto-claim cycle count."
+        },
+        "totalAutoClaimed": {
+          "type": "number",
+          "description": "Total BossX auto-claimed into pendingReward."
+        },
+        "usdtBalance": {
+          "type": "number",
+          "description": "Virtual USDT balance."
+        },
+        "bossxBalance": {
+          "type": "number",
+          "description": "Virtual BossX wallet balance."
+        },
+        "lastTickAt": {
+          "type": "number",
+          "description": "Epoch milliseconds of the last engine tick, or 0."
+        },
+        "lastStoppedAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds of the last 06:00:00 auto-stop, or 0."
+        },
+        "dailyActivations": {
+          "type": "array",
+          "description": "Bounded history of daily validation activations (max 90)."
+        },
+        "claimHistory": {
+          "type": "array",
+          "description": "Bounded history of wallet claims (max 100)."
+        },
+        "accessKeys": {
+          "type": "array",
+          "description": "Bounded list of purchased Access Keys (max 10)."
+        },
+        "logs": {
+          "type": "array",
+          "description": "Bounded engine log entries (max 120)."
+        },
+        "depositHistory": {
+          "type": "array",
+          "description": "Bounded history of wallet deposits (max 100)."
+        },
+        "withdrawalHistory": {
+          "type": "array",
+          "description": "Bounded history of wallet withdrawals (max 100)."
+        },
+        "btcBalance": {
+          "type": "number",
+          "description": "Internal market virtual BTC spot balance."
+        },
+        "marketHistory": {
+          "type": "array",
+          "description": "Bounded history of internal market buy/sell orders (max 100)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when masternode state was last saved."
+        }
+      },
+      "required": [
+        "ownerId",
+        "activeKeyCode",
+        "activeStakeAmount",
+        "isRunning",
+        "hasStarted",
+        "contractStartedAt",
+        "remainingSeconds",
+        "sessionReward",
+        "pendingReward",
+        "autoClaimSeconds",
+        "autoClaimCount",
+        "totalAutoClaimed",
+        "usdtBalance",
+        "bossxBalance",
+        "lastTickAt",
+        "lastStoppedAtMs",
+        "dailyActivations",
+        "claimHistory",
+        "accessKeys",
+        "logs",
+        "depositHistory",
+        "withdrawalHistory",
+        "btcBalance",
+        "marketHistory",
+        "updatedAt"
+      ]
+    },
+    "P2PTransfer": {
+      "title": "P2PTransfer",
+      "description": "Peer-to-peer BOSSX transfer between two validator accounts addressed by @uid.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique transfer identifier matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the sender.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderValidatorUid": {
+          "type": "string",
+          "description": "Sender @uid handle.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "senderDisplayName": {
+          "type": "string",
+          "description": "Sender display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "recipientUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the recipient.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientValidatorUid": {
+          "type": "string",
+          "description": "Recipient @uid handle.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "recipientDisplayName": {
+          "type": "string",
+          "description": "Recipient display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "asset": {
+          "type": "string",
+          "description": "Transferred asset ticker (exclusively BOSSX).",
+          "enum": ["BOSSX"]
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive BOSSX transfer amount."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional transfer note.",
+          "maxLength": 140
+        },
+        "status": {
+          "type": "string",
+          "description": "Transfer lifecycle state.",
+          "enum": ["sent", "claimed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when sender initiated the transfer."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when status was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "senderUid",
+        "senderValidatorUid",
+        "senderDisplayName",
+        "recipientUid",
+        "recipientValidatorUid",
+        "recipientDisplayName",
+        "asset",
+        "amount",
+        "note",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Referral invitation relationship and 5% Access Key stake bonus claim status keyed by referee Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "refereeUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the invited user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "refereeValidatorUid": {
+          "type": "string",
+          "description": "Invited user @uid handle.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "refereeDisplayName": {
+          "type": "string",
+          "description": "Invited user display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "referrerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the inviting referrer.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerValidatorUid": {
+          "type": "string",
+          "description": "Inviting referrer @uid / referral code.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "referrerDisplayName": {
+          "type": "string",
+          "description": "Inviting referrer display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "refereeStakeAmount": {
+          "type": "number",
+          "description": "Referee Access Key stake amount in BOSSX (0 before key purchase)."
+        },
+        "rewardBossx": {
+          "type": "number",
+          "description": "5% BOSSX bonus earned by the referrer (0.05 * refereeStakeAmount)."
+        },
+        "rewardStatus": {
+          "type": "string",
+          "description": "Bonus claim status.",
+          "enum": ["pending", "claimed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when referral relationship was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when rewardStatus or stake bonus was last updated."
+        }
+      },
+      "required": [
+        "refereeUid",
+        "refereeValidatorUid",
+        "refereeDisplayName",
+        "referrerUid",
+        "referrerValidatorUid",
+        "referrerDisplayName",
+        "refereeStakeAmount",
+        "rewardBossx",
+        "rewardStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SquarePost": {
+      "title": "SquarePost",
+      "description": "Public community insight or market update published by a verified BossX validator on BossX Square.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique post identifier matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the post author.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorValidatorUid": {
+          "type": "string",
+          "description": "Author validator @uid handle.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "authorDisplayName": {
+          "type": "string",
+          "description": "Author public display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorPhotoURL": {
+          "type": "string",
+          "description": "Optional public avatar URL.",
+          "maxLength": 500
+        },
+        "content": {
+          "type": "string",
+          "description": "Post body text.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "sentiment": {
+          "type": "string",
+          "description": "Market sentiment tag.",
+          "enum": ["bullish", "bearish", "neutral"]
+        },
+        "assetTag": {
+          "type": "string",
+          "description": "Referenced asset cashtag.",
+          "enum": ["BOSSX", "BTC", "ETH", "BNB", "SOL", "TRX", "GENERAL"]
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Visibility scope for secure list queries.",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when post was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when post was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "authorUid",
+        "authorValidatorUid",
+        "authorDisplayName",
+        "authorPhotoURL",
+        "content",
+        "sentiment",
+        "assetTag",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user profile document keyed by Firebase Auth UID."
+    },
+    "/validatorDirectory/{validatorUid}": {
+      "schema": {
+        "$ref": "#/entities/ValidatorDirectoryEntry"
+      },
+      "description": "Non-PII public lookup mapping lowercase @uid handles to validator UIDs."
+    },
+    "/masternodeStates/{userId}": {
+      "schema": {
+        "$ref": "#/entities/MasternodeState"
+      },
+      "description": "Private masternode state document keyed by Firebase Auth UID."
+    },
+    "/p2pTransfers/{transferId}": {
+      "schema": {
+        "$ref": "#/entities/P2PTransfer"
+      },
+      "description": "Peer-to-peer BOSSX transfer records accessible only to sender and recipient."
+    },
+    "/referrals/{userId}": {
+      "schema": {
+        "$ref": "#/entities/ReferralRecord"
+      },
+      "description": "Referral binding keyed by referee Firebase Auth UID."
+    },
+    "/squarePosts/{postId}": {
+      "schema": {
+        "$ref": "#/entities/SquarePost"
+      },
+      "description": "Public BossX Square community feed posts authored by signed-in validators."
+    }
+  }
+}
