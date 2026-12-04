@@ -3,6 +3,7 @@ import type {
   AccessKeyItem,
   AppNotificationItem,
   P2PTransferRecord,
+  ReferralBonusRecord,
   ReferralRecord,
   SquareFeedItem,
   SquarePostRecord,
@@ -120,6 +121,7 @@ export function buildAppNotifications(params: {
   squarePosts: SquarePostRecord[];
   p2pTransfers: P2PTransferRecord[];
   invitedReferrals: ReferralRecord[];
+  referralBonuses?: ReferralBonusRecord[];
   notifPrefs: PersistedNotifPrefs;
 }): NotificationBellItem[] {
   const {
@@ -131,6 +133,7 @@ export function buildAppNotifications(params: {
     squarePosts,
     p2pTransfers,
     invitedReferrals,
+    referralBonuses = [],
     notifPrefs,
   } = params;
 
@@ -223,7 +226,7 @@ export function buildAppNotifications(params: {
         id: `ref-ready-${refItem.refereeUid}-${refItem.rewardBossx}`,
         category: 'referral',
         title: 'Bonus Referral 5% Siap Diklaim',
-        message: `${refItem.refereeDisplayName} (@${refItem.refereeValidatorUid}) membeli Access Key ${refItem.refereeStakeAmount} BossX · Klaim +${refItem.rewardBossx.toFixed(4)} BossX sekarang.`,
+        message: `${refItem.refereeDisplayName} (@${refItem.refereeValidatorUid}) membeli Access Key #1 (${refItem.refereeStakeAmount} BossX) · Klaim +${refItem.rewardBossx.toFixed(4)} BossX sekarang.`,
         timestampMs: refItem.createdAtMs,
         targetMenu: 'referral',
       });
@@ -240,6 +243,29 @@ export function buildAppNotifications(params: {
             ? `+${refItem.rewardBossx.toFixed(4)} BossX dari @${refItem.refereeValidatorUid} sudah masuk ke My Wallet.`
             : `${refItem.refereeDisplayName} (@${refItem.refereeValidatorUid}) menautkan kode referral Anda.`,
         timestampMs: refItem.createdAtMs,
+        targetMenu: 'referral',
+      });
+    }
+  }
+
+  for (const bonus of referralBonuses.slice(0, 20)) {
+    const keyNum = bonus.slotIndex + 1;
+    if (bonus.rewardStatus === 'pending' && bonus.rewardBossx > 0) {
+      items.push({
+        id: `refbonus-ready-${bonus.id}`,
+        category: 'referral',
+        title: `Bonus Referral 5% Access Key #${keyNum} Siap Diklaim`,
+        message: `${bonus.refereeDisplayName} (@${bonus.refereeValidatorUid}) membeli Access Key #${keyNum} (${bonus.stakeAmount} BossX) · Klaim +${bonus.rewardBossx.toFixed(4)} BossX.`,
+        timestampMs: bonus.createdAtMs,
+        targetMenu: 'referral',
+      });
+    } else if (bonus.rewardStatus === 'claimed') {
+      items.push({
+        id: `refbonus-claimed-${bonus.id}`,
+        category: 'referral',
+        title: `Bonus Access Key #${keyNum} Telah Diklaim`,
+        message: `+${bonus.rewardBossx.toFixed(4)} BossX dari @${bonus.refereeValidatorUid} (Key #${keyNum}) masuk ke My Wallet.`,
+        timestampMs: bonus.createdAtMs,
         targetMenu: 'referral',
       });
     }

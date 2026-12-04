@@ -5,9 +5,11 @@ import {
   CheckCircle2,
   Copy,
   History,
+  QrCode,
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import {useMemo, useState} from 'react';
 import type {DepositAsset, DepositRecord} from '../types/masternode';
 import {copyTextToClipboard} from '../utils/clipboard';
@@ -24,33 +26,41 @@ interface DepositViewProps {
 type NetworkOption = {
   id: 'TRC20' | 'BEP20';
   label: string;
+  shortTag: string;
   noteNetworkLabel: string;
+  contractHint: string | null;
 };
 
 const NETWORK_OPTIONS: Record<DepositAsset, readonly NetworkOption[]> = {
   BOSSX: [
     {
       id: 'TRC20',
-      label: 'TRON (TRC20)',
-      noteNetworkLabel: 'TRON (TRC20)',
+      label: 'TRX · Tron (TRC20)',
+      shortTag: 'TRC20',
+      noteNetworkLabel: 'TRX Tron (TRC20)',
+      contractHint: null,
     },
   ],
   USDT: [
     {
       id: 'TRC20',
-      label: 'TRON (TRC20)',
-      noteNetworkLabel: 'TRON (TRC20)',
+      label: 'TRX · Tron (TRC20)',
+      shortTag: 'TRC20',
+      noteNetworkLabel: 'TRX Tron (TRC20)',
+      contractHint: '***jLj6t',
     },
     {
       id: 'BEP20',
-      label: 'BNB Smart Chain (BEP20)',
-      noteNetworkLabel: 'BNB Smart Chain (BEP20)',
+      label: 'BSC · BNB Smart Chain (BEP20)',
+      shortTag: 'BEP20',
+      noteNetworkLabel: 'BSC BNB Smart Chain (BEP20)',
+      contractHint: '***97955',
     },
   ],
 };
 
 const USDT_ADDRESSES: Record<'TRC20' | 'BEP20', string> = {
-  TRC20: 'TQ3HBNdVFmTFvz9wz3AR2Siss7MRN1fuRM',
+  TRC20: 'TPqBCb4EtShYXZKdtLygHvHrearLyfCR8M',
   BEP20: '0x208d18c563ff4ad4afd3ef1a2a0151e9b46fbffe',
 };
 
@@ -67,6 +77,65 @@ function getDepositAddress(
   return `TBX${cleanUid}8K4M2P7Q9V6R5N3W1Z4A`;
 }
 
+function DepositQrCode({
+  value,
+  asset,
+  networkLabel,
+}: {
+  value: string;
+  asset: DepositAsset;
+  networkLabel: string;
+}) {
+  const {size, pathData} = useMemo(() => {
+    const qr = QRCode.create(value, {errorCorrectionLevel: 'H'});
+    const dim = qr.modules.size;
+    let d = '';
+    for (let r = 0; r < dim; r += 1) {
+      for (let c = 0; c < dim; c += 1) {
+        if (qr.modules.get(r, c)) {
+          d += `M${c},${r}h1v1h-1z`;
+        }
+      }
+    }
+    return {size: dim, pathData: d};
+  }, [value]);
+
+  return (
+    <div className="relative inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+      <svg
+        role="img"
+        aria-label={`QR Code Deposit ${asset} jaringan ${networkLabel}`}
+        viewBox={`-1 -1 ${size + 2} ${size + 2}`}
+        className="h-44 w-44 sm:h-48 sm:w-48"
+        shapeRendering="crispEdges"
+      >
+        <rect
+          x={-1}
+          y={-1}
+          width={size + 2}
+          height={size + 2}
+          fill="#FFFFFF"
+        />
+        <path d={pathData} fill="#0F172A" />
+      </svg>
+
+      {/* Center Emblem inside Error-Correction H safe zone */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute flex h-10 w-10 items-center justify-center rounded-xl border-2 border-white bg-white shadow-xs"
+      >
+        {asset === 'USDT' ? (
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#26A17B] font-mono text-base font-extrabold text-white">
+            ₮
+          </span>
+        ) : (
+          <BossXLogoMark className="h-8 w-8" roundedClassName="rounded-lg" />
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function DepositView({
   validatorUid,
   bossxBalance,
@@ -74,7 +143,7 @@ export function DepositView({
   depositHistory,
   onGoToAccessKey,
 }: DepositViewProps) {
-  const [selectedAsset, setSelectedAsset] = useState<DepositAsset>('BOSSX');
+  const [selectedAsset, setSelectedAsset] = useState<DepositAsset>('USDT');
   const [selectedNetwork, setSelectedNetwork] = useState<'TRC20' | 'BEP20'>('TRC20');
   const [copied, setCopied] = useState(false);
 
@@ -91,8 +160,8 @@ export function DepositView({
   const notes = useMemo(() => {
     const minDeposit = selectedAsset === 'USDT' ? '10 USDT' : '1 BOSSX';
     return [
-      `Hanya kirim ${selectedAsset} ke alamat ini`,
-      `Pastikan menggunakan network ${activeNetworkInfo.noteNetworkLabel}`,
+      `Hanya kirim ${selectedAsset} ke alamat ini melalui jaringan ${activeNetworkInfo.noteNetworkLabel}`,
+      'Mengirim aset melalui jaringan yang berbeda (misalnya mengirim BEP20 ke alamat TRC20 atau sebaliknya) dapat menyebabkan aset hilang permanen',
       `Minimal deposit: ${minDeposit}`,
       'Deposit akan dikonfirmasi setelah 1 konfirmasi network',
     ];
@@ -295,42 +364,91 @@ export function DepositView({
                     >
                       <span className="truncate">{net.label}</span>
                       <span className="font-mono text-[11px] opacity-90">
-                        {net.id}
+                        {net.shortTag}
                       </span>
                     </button>
                   );
                 })}
               </div>
+              {activeNetworkInfo.contractHint && (
+                <p className="mt-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                  Contract Information:{' '}
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    {activeNetworkInfo.contractHint}
+                  </span>
+                </p>
+              )}
             </div>
 
-            {/* Step 3: Deposit Wallet Address */}
-            <div className="rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 dark:border-[#1F2D45] dark:bg-[#0E1729]">
+            {/* Step 3: QR Barcode & Deposit Wallet Address */}
+            <div className="rounded-xl border border-slate-200/85 bg-slate-50/80 p-4 sm:p-5 dark:border-[#1F2D45] dark:bg-[#0E1729]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Alamat Deposit {selectedAsset} ({activeNetworkInfo.label})
+                <div className="flex items-center gap-2">
+                  <QrCode className="h-4 w-4 text-[#9A7426] dark:text-[#E8C76A]" />
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Barcode &amp; Alamat Deposit {selectedAsset} (
+                    {activeNetworkInfo.label})
+                  </span>
+                </div>
+                <span className="rounded-md border border-cyan-600/35 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-800 dark:border-[#00E5FF]/40 dark:bg-[#00E5FF]/12 dark:text-[#22D3EE]">
+                  Jaringan: {activeNetworkInfo.shortTag}
                 </span>
-                <button
-                  type="button"
-                  onClick={handleCopyAddress}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-100 dark:hover:bg-white/[0.12] transition-colors"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
-                      <span>Tersalin</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>Salin Alamat</span>
-                    </>
-                  )}
-                </button>
               </div>
 
-              <p className="mt-3 rounded-lg border border-slate-200/80 bg-white px-3.5 py-3 font-mono text-xs sm:text-sm font-semibold text-slate-900 dark:border-white/[0.07] dark:bg-[#070E1C] dark:text-slate-100 break-all select-all">
-                {depositAddress}
-              </p>
+              <div className="mt-4 flex flex-col items-center">
+                <DepositQrCode
+                  value={depositAddress}
+                  asset={selectedAsset}
+                  networkLabel={activeNetworkInfo.label}
+                />
+                <p className="mt-2.5 text-center text-[11px] text-slate-500 dark:text-slate-400">
+                  Scan QR di atas dengan wallet eksternal melalui jaringan{' '}
+                  <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                    {activeNetworkInfo.label}
+                  </strong>
+                </p>
+              </div>
+
+              <div className="mt-4 border-t border-slate-200/80 pt-3.5 dark:border-white/[0.08]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Deposit Address ({activeNetworkInfo.shortTag})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyAddress}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-slate-100 dark:hover:bg-white/[0.12] transition-colors"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        <span>Tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Salin Alamat</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <p className="mt-2 rounded-lg border border-slate-200/80 bg-white px-3.5 py-3 font-mono text-xs sm:text-sm font-semibold text-slate-900 dark:border-white/[0.07] dark:bg-[#070E1C] dark:text-slate-100 break-all select-all">
+                  {depositAddress.length > 14 ? (
+                    <>
+                      <span className="text-[#9A7426] dark:text-[#E8C76A]">
+                        {depositAddress.slice(0, 6)}
+                      </span>
+                      <span>{depositAddress.slice(6, -6)}</span>
+                      <span className="text-[#9A7426] dark:text-[#E8C76A]">
+                        {depositAddress.slice(-6)}
+                      </span>
+                    </>
+                  ) : (
+                    depositAddress
+                  )}
+                </p>
+              </div>
             </div>
 
             {/* Important Notes */}

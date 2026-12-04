@@ -13,6 +13,7 @@ interface MobileBottomNavProps {
   onSelectMenu: (menu: NavMenuId) => void;
   onOpenMenuDrawer: () => void;
   unreadNewsCount?: number;
+  unreadChatCount?: number;
   hasProactiveAlert?: boolean;
 }
 
@@ -31,6 +32,7 @@ const SECONDARY_MENUS: NavMenuId[] = [
   'deposit',
   'withdrawal',
   'p2p',
+  'chatroom',
   'referral',
   'setting',
 ];
@@ -40,6 +42,7 @@ export const MobileBottomNav = memo(function MobileBottomNav({
   onSelectMenu,
   onOpenMenuDrawer,
   unreadNewsCount = 0,
+  unreadChatCount = 0,
   hasProactiveAlert = false,
 }: MobileBottomNavProps) {
   const isMoreActive = SECONDARY_MENUS.includes(activeMenu);
@@ -98,7 +101,7 @@ export const MobileBottomNav = memo(function MobileBottomNav({
         >
           <span className="relative flex h-5 w-5 items-center justify-center">
             <Menu className="h-4.5 w-4.5" strokeWidth={isMoreActive ? 2.25 : 1.85} />
-            {hasProactiveAlert && (
+            {(hasProactiveAlert || unreadChatCount > 0) && (
               <span
                 aria-hidden="true"
                 className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-[#0A0E17]"

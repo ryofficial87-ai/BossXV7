@@ -202,7 +202,7 @@
         },
         "accessKeys": {
           "type": "array",
-          "description": "Bounded list of purchased Access Keys (max 10)."
+          "description": "Bounded list of purchased Access Keys (max 5)."
         },
         "logs": {
           "type": "array",
@@ -219,6 +219,10 @@
         "btcBalance": {
           "type": "number",
           "description": "Internal market virtual BTC spot balance."
+        },
+        "btcResetApplied": {
+          "type": "boolean",
+          "description": "Whether the one-time global reset of BTC balance to 0 has been applied."
         },
         "marketHistory": {
           "type": "array",
@@ -439,6 +443,118 @@
         "updatedAt"
       ]
     },
+    "ReferralBonus": {
+      "title": "ReferralBonus",
+      "description": "Per-Access-Key 5% referral bonus records for subsequent Access Key purchases (#2 through #5) keyed deterministically by {refereeUid}_key_{slotIndex}.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Deterministic document ID ({refereeUid}_key_{slotIndex}).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "refereeUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the invited user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "refereeValidatorUid": {
+          "type": "string",
+          "description": "Invited user @uid handle.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "refereeDisplayName": {
+          "type": "string",
+          "description": "Invited user display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "referrerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the inviting referrer.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerValidatorUid": {
+          "type": "string",
+          "description": "Inviting referrer @uid handle.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "referrerDisplayName": {
+          "type": "string",
+          "description": "Inviting referrer display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "slotIndex": {
+          "type": "number",
+          "description": "Zero-based Access Key slot index (1..4 representing Key #2 to #5)."
+        },
+        "keyId": {
+          "type": "string",
+          "description": "Unique AccessKeyItem.id corresponding to the purchased key.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "keyCode": {
+          "type": "string",
+          "description": "Access Key 25-char code corresponding to the purchased key.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stakeAmount": {
+          "type": "number",
+          "description": "Access Key stake amount in BOSSX (>= 10)."
+        },
+        "rewardBossx": {
+          "type": "number",
+          "description": "5% BOSSX bonus earned by the referrer (0.05 * stakeAmount)."
+        },
+        "rewardStatus": {
+          "type": "string",
+          "description": "Bonus claim status.",
+          "enum": ["pending", "claimed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when bonus record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when bonus status was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "refereeUid",
+        "refereeValidatorUid",
+        "refereeDisplayName",
+        "referrerUid",
+        "referrerValidatorUid",
+        "referrerDisplayName",
+        "slotIndex",
+        "keyId",
+        "keyCode",
+        "stakeAmount",
+        "rewardBossx",
+        "rewardStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "SquarePost": {
       "title": "SquarePost",
       "description": "Public community insight or market update published by a verified BossX validator on BossX Square.",
@@ -521,6 +637,187 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SystemUidCounter": {
+      "title": "SystemUidCounter",
+      "description": "Atomic sequential counter for assigning validator @uid handles starting from 101x on new account creation.",
+      "type": "object",
+      "properties": {
+        "nextNumber": {
+          "type": "number",
+          "description": "Next sequential numeric prefix for @uid generation (starts at 101; stored as 102 after assigning 101x)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the counter was last incremented."
+        }
+      },
+      "required": [
+        "nextNumber",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time community discussion message posted in one of the BossX Chat Room channels.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique message identifier matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "channelId": {
+          "type": "string",
+          "description": "Discussion channel identifier.",
+          "enum": ["umum", "market", "node", "p2p"]
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the message author.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorValidatorUid": {
+          "type": "string",
+          "description": "Author validator @uid handle.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "authorDisplayName": {
+          "type": "string",
+          "description": "Author public display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorPhotoURL": {
+          "type": "string",
+          "description": "Optional public avatar URL.",
+          "maxLength": 500
+        },
+        "authorIsOwner": {
+          "type": "boolean",
+          "description": "Verified Master Owner flag (only permitted for verified primary owner emails)."
+        },
+        "content": {
+          "type": "string",
+          "description": "Chat message body text.",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "replyToId": {
+          "type": "string",
+          "description": "Referenced parent message ID when replying, or empty string.",
+          "maxLength": 128
+        },
+        "replyToAuthorUid": {
+          "type": "string",
+          "description": "Referenced parent author @uid handle, or empty string.",
+          "maxLength": 24
+        },
+        "replyToSnippet": {
+          "type": "string",
+          "description": "Short quoted snippet from the parent message, or empty string.",
+          "maxLength": 120
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Visibility scope for secure public list queries.",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when message was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when message was written."
+        }
+      },
+      "required": [
+        "id",
+        "channelId",
+        "authorUid",
+        "authorValidatorUid",
+        "authorDisplayName",
+        "authorPhotoURL",
+        "authorIsOwner",
+        "content",
+        "replyToId",
+        "replyToAuthorUid",
+        "replyToSnippet",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatPin": {
+      "title": "ChatPin",
+      "description": "Channel-level pinned announcement managed exclusively by the verified Master Owner.",
+      "type": "object",
+      "properties": {
+        "channelId": {
+          "type": "string",
+          "description": "Channel ID matching document ID.",
+          "enum": ["umum", "market", "node", "p2p"]
+        },
+        "messageId": {
+          "type": "string",
+          "description": "Optional linked chatMessage document ID, or empty string for custom announcement.",
+          "maxLength": 128
+        },
+        "authorValidatorUid": {
+          "type": "string",
+          "description": "Original author @uid handle or owner handle.",
+          "maxLength": 24
+        },
+        "authorDisplayName": {
+          "type": "string",
+          "description": "Author display name shown on the pinned banner.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "content": {
+          "type": "string",
+          "description": "Pinned message or announcement text.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "pinnedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the Master Owner who pinned the note.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Visibility scope for public list queries.",
+          "enum": ["public"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when pin was created or updated."
+        }
+      },
+      "required": [
+        "channelId",
+        "messageId",
+        "authorValidatorUid",
+        "authorDisplayName",
+        "content",
+        "pinnedByUid",
+        "visibility",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -554,11 +851,35 @@
       },
       "description": "Referral binding keyed by referee Firebase Auth UID."
     },
+    "/referralBonuses/{bonusId}": {
+      "schema": {
+        "$ref": "#/entities/ReferralBonus"
+      },
+      "description": "Per-Access-Key 5% referral bonus records for Access Keys #2 through #5."
+    },
     "/squarePosts/{postId}": {
       "schema": {
         "$ref": "#/entities/SquarePost"
       },
       "description": "Public BossX Square community feed posts authored by signed-in validators."
+    },
+    "/chatMessages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/ChatMessage"
+      },
+      "description": "Real-time BossX Chat Room discussion messages across channels."
+    },
+    "/chatPins/{channelId}": {
+      "schema": {
+        "$ref": "#/entities/ChatPin"
+      },
+      "description": "Pinned announcements per Chat Room channel managed by the Master Owner."
+    },
+    "/systemCounters/{counterId}": {
+      "schema": {
+        "$ref": "#/entities/SystemUidCounter"
+      },
+      "description": "System counter document (validatorUid) atomically incremented during new user registration."
     }
   }
 }

@@ -1,8 +1,16 @@
 import {ShieldCheck} from 'lucide-react';
 import {memo} from 'react';
-import {CONTRACT_DURATION_SECONDS} from '../utils/masternodeEngine';
+import type {AccessKeyItem} from '../types/masternode';
+import {
+  CONTRACT_DURATION_SECONDS,
+  MAX_ACCESS_KEYS,
+  calculateRewardPerSecond,
+  getKeyRemainingSeconds,
+  summarizeAccessKeys,
+} from '../utils/masternodeEngine';
 
 interface ValidatorInfoPanelProps {
+  accessKeys?: AccessKeyItem[];
   isRunning: boolean;
   hasActiveContract: boolean;
   hasStarted: boolean;
@@ -22,6 +30,7 @@ function formatRemainingText(seconds: number, isRunning: boolean): string {
 }
 
 export const ValidatorInfoPanel = memo(function ValidatorInfoPanel({
+  accessKeys = [],
   isRunning,
   hasActiveContract,
   hasStarted,
@@ -29,6 +38,12 @@ export const ValidatorInfoPanel = memo(function ValidatorInfoPanel({
   activeStakeAmount,
   rewardPerSecond,
 }: ValidatorInfoPanelProps) {
+  const summary = summarizeAccessKeys(accessKeys);
+  const redeemedKeys = summary.redeemedKeys;
+  const activeSlotsCount = summary.activeKeys.length;
+  const effectiveActiveContract =
+    redeemedKeys.length > 0 ? activeSlotsCount > 0 : hasActiveContract;
+
   const clampedRemaining = hasStarted
     ? Math.max(0, Math.min(CONTRACT_DURATION_SECONDS, Math.floor(remainingSeconds)))
     : CONTRACT_DURATION_SECONDS;
@@ -41,23 +56,25 @@ export const ValidatorInfoPanel = memo(function ValidatorInfoPanel({
 
   const nodeStatusLabel = isRunning
     ? 'Aktif (Running)'
-    : hasActiveContract
+    : effectiveActiveContract
       ? 'Siap / Off'
       : 'Non-Aktif';
 
   const nodeStatusSubtext = isRunning
     ? 'Terkunci s/d 06:00:00'
-    : hasActiveContract
-      ? 'Klik Power ON untuk validasi'
-      : 'Redeem Access Key terlebih dahulu';
+    : effectiveActiveContract
+      ? 'Cukup 1x klik Power ON untuk semua slot'
+      : redeemedKeys.length > 0
+        ? 'Seluruh kontrak Access Key selesai'
+        : 'Redeem Access Key terlebih dahulu';
 
   const nodeStatusTone = isRunning
     ? 'text-emerald-600 dark:text-[#22C55E]'
-    : hasActiveContract
+    : effectiveActiveContract
       ? 'text-amber-600 dark:text-amber-400'
       : 'text-rose-600 dark:text-rose-400';
 
-  const contractStatusTone = hasActiveContract
+  const contractStatusTone = effectiveActiveContract
     ? 'text-emerald-600 dark:text-[#22C55E]'
     : 'text-rose-600 dark:text-rose-400';
 
@@ -80,7 +97,7 @@ export const ValidatorInfoPanel = memo(function ValidatorInfoPanel({
               Informasi Sistem BossX Validator
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Ringkasan status node, progres kontrak aktif, jadwal validasi harian, dan ketentuan stake
+              Ringkasan status node, progres masing-masing kontrak (maks 5 key), jadwal harian, dan ketentuan non-refund
             </p>
           </div>
         </div>
@@ -95,9 +112,13 @@ export const ValidatorInfoPanel = memo(function ValidatorInfoPanel({
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            Kontrak:{' '}
-            <strong className={`font-semibold ${contractStatusTone}`}>
-              {hasActiveContract ? 'Aktif' : 'Non-Aktif'}
+            Slot Aktif:{' '}
+            <strong className={`font-semibold tabular-nums ${contractStatusTone}`}>
+              {redeemedKeys.length > 0
+                ? `${activeSlotsCount}/${MAX_ACCESS_KEYS}`
+                : effectiveActiveContract
+                  ? `1/${MAX_ACCESS_KEYS}`
+                  : `0/${MAX_ACCESS_KEYS}`}
             </strong>
           </span>
         </div>
@@ -119,19 +140,23 @@ export const ValidatorInfoPanel = memo(function ValidatorInfoPanel({
 
         <div className="border-t border-slate-200/80 py-4 dark:border-white/[0.08] sm:border-t-0 sm:border-l sm:pl-5 xl:px-5 xl:py-5">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Status Kontrak
+            Status Kontrak Multi-Key
           </p>
           <p className={`mt-1.5 font-display text-base font-bold ${contractStatusTone}`}>
-            {hasActiveContract ? 'Kontrak Aktif' : 'Belum Aktif'}
+            {redeemedKeys.length > 0
+              ? `${activeSlotsCount} dari ${redeemedKeys.length} Key Aktif`
+              : effectiveActiveContract
+                ? 'Kontrak Aktif'
+                : 'Belum Aktif'}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            Durasi total 40.000.000 detik
+            40.000.000 detik per key (tanpa refund pokok)
           </p>
         </div>
 
         <div className="border-t border-slate-200/80 py-4 dark:border-white/[0.08] sm:pr-5 xl:border-t-0 xl:border-l xl:px-5 xl:py-5">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Stake Aktif
+            Total Stake Aktif
           </p>
           <p className="mt-1.5 font-mono text-base font-bold text-slate-900 dark:text-slate-100 tabular-nums">
             {activeStakeAmount > 0
@@ -139,28 +164,28 @@ export const ValidatorInfoPanel = memo(function ValidatorInfoPanel({
               : '0.00 BossX'}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Minimal 10 BossX via Access Key
+            Gabungan seluruh key aktif (maks {MAX_ACCESS_KEYS} key)
           </p>
         </div>
 
         <div className="border-t border-slate-200/80 py-4 dark:border-white/[0.08] sm:border-l sm:pl-5 xl:border-t-0 xl:pl-5 xl:py-5">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Laju Reward Validasi
+            Laju Reward Gabungan
           </p>
           <p className="mt-1.5 font-mono text-base font-bold text-[#9A7426] dark:text-[#E8C76A] tabular-nums">
             {rewardPerSecond.toFixed(8)} BossX/dtk
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Skema hasil 15% per 30 hari
+            Distribusi otomatis per 60 detik
           </p>
         </div>
       </div>
 
-      {/* Contract Validity Progress Track */}
+      {/* Overall Contract Validity Progress Track + Per-Key Independent Breakdown */}
       <div className="border-b border-slate-200/80 py-4 dark:border-white/[0.08]">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Masa Berlaku Validasi
+            Masa Berlaku Validasi (Sisa Terlama)
           </span>
           <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
             <span
@@ -202,6 +227,85 @@ export const ValidatorInfoPanel = memo(function ValidatorInfoPanel({
             }}
           />
         </div>
+
+        {redeemedKeys.length > 0 && (
+          <div className="mt-4 space-y-2.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Rincian Kontrak Independen per Access Key ({redeemedKeys.length}/{MAX_ACCESS_KEYS})
+            </p>
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              {redeemedKeys.map((keyItem, idx) => {
+                const remSec = getKeyRemainingSeconds(keyItem);
+                const keyStarted = Boolean(keyItem.hasStarted);
+                const isExpired = keyStarted && remSec <= 0;
+                const slotPercent =
+                  (Math.max(0, Math.min(CONTRACT_DURATION_SECONDS, remSec)) /
+                    CONTRACT_DURATION_SECONDS) *
+                  100;
+                const slotRate = isExpired
+                  ? 0
+                  : calculateRewardPerSecond(keyItem.stakeAmount);
+
+                return (
+                  <div
+                    key={keyItem.id}
+                    className="bossx-well rounded-xl p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="rounded bg-[#C9A24D]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#8A691E] dark:bg-[#E2BC5E]/15 dark:text-[#E8C76A]">
+                          Slot #{idx + 1}
+                        </span>
+                        <span className="truncate font-mono font-semibold text-slate-800 dark:text-slate-200">
+                          {keyItem.code.slice(0, 10)}...
+                        </span>
+                      </div>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-[#22C55E] tabular-nums">
+                        {keyItem.stakeAmount.toFixed(2)} BossX
+                      </span>
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-mono text-[#9A7426] dark:text-[#E8C76A] tabular-nums">
+                        +{slotRate.toFixed(8)} BossX/dtk
+                      </span>
+                      <span
+                        className={`font-mono font-semibold tabular-nums ${
+                          isExpired
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : keyStarted
+                              ? 'text-slate-700 dark:text-slate-300'
+                              : 'text-cyan-700 dark:text-[#22D3EE]'
+                        }`}
+                      >
+                        {!keyStarted
+                          ? '40.000.000 dtk · Siap Power ON'
+                          : isExpired
+                            ? '0 dtk · Selesai (Tanpa Refund)'
+                            : `${remSec.toLocaleString('id-ID')} dtk (${slotPercent.toFixed(2)}%)`}
+                      </span>
+                    </div>
+
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-white/[0.08]">
+                      <div
+                        className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${
+                          isExpired
+                            ? 'bg-rose-500'
+                            : isRunning
+                              ? 'bg-emerald-500 dark:bg-[#22C55E]'
+                              : 'bg-[#C9A24D] dark:bg-[#E8C76A]'
+                        }`}
+                        style={{
+                          transform: `scaleX(${Math.max(0, Math.min(1, slotPercent / 100))})`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 2-Column Technical & Economic Specification Matrix */}
@@ -221,7 +325,7 @@ export const ValidatorInfoPanel = memo(function ValidatorInfoPanel({
               Jadwal Aktivasi Ulang
             </dt>
             <dd className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums sm:text-right">
-              Mulai pukul 06:00:01
+              Mulai pukul 06:00:01 (1x Power ON)
             </dd>
           </div>
 
@@ -238,19 +342,19 @@ export const ValidatorInfoPanel = memo(function ValidatorInfoPanel({
         <dl className="divide-y divide-slate-200/80 border-t border-slate-200/80 dark:divide-white/[0.06] dark:border-white/[0.06] lg:border-t-0">
           <div className="flex flex-col items-start gap-0.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:text-sm">
             <dt className="text-slate-500 dark:text-slate-400">
-              Minimal Stake
+              Batas Kepemilikan Key
             </dt>
             <dd className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums sm:text-right">
-              10 BossX (via Access Key)
+              Maks {MAX_ACCESS_KEYS} Access Key / akun (min 10 BossX)
             </dd>
           </div>
 
           <div className="flex flex-col items-start gap-0.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:text-sm">
             <dt className="text-slate-500 dark:text-slate-400">
-              Fee Generate Key
+              Akhir Masa Kontrak
             </dt>
-            <dd className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums sm:text-right">
-              1 BossX
+            <dd className="font-semibold text-slate-900 dark:text-slate-100 sm:text-right">
+              Selesai tanpa pengembalian pokok
             </dd>
           </div>
 

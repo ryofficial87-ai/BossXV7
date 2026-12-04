@@ -6,6 +6,7 @@ import {DashboardView} from './components/DashboardView';
 import {Header} from './components/Header';
 import {MobileBottomNav} from './components/MobileBottomNav';
 import type {NotificationBellItem} from './components/NotificationBell';
+import {RegistrationActivationView} from './components/RegistrationActivationView';
 import {Sidebar} from './components/Sidebar';
 import {useFirestoreSession} from './hooks/useFirestoreSession';
 import {useMasternodeEngine} from './hooks/useMasternodeEngine';
@@ -18,6 +19,7 @@ import {
   buildAgentTelemetry,
   buildFallbackProfile,
   getInitialMenu,
+  safeGetStorageItem,
   safeSetStorageItem,
 } from './utils/masternodeEngine';
 import {buildAppNotifications} from './utils/notifStorage';
@@ -44,6 +46,11 @@ const BossXSquareView = lazy(() =>
     default: m.BossXSquareView,
   }))
 );
+const ChatRoomView = lazy(() =>
+  import('./components/ChatRoomView').then((m) => ({
+    default: m.ChatRoomView,
+  }))
+);
 const ReferralView = lazy(() =>
   import('./components/ReferralView').then((m) => ({default: m.ReferralView}))
 );
@@ -68,6 +75,7 @@ export default function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [loadingTakesLong, setLoadingTakesLong] = useState(false);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -100,6 +108,7 @@ export default function App() {
     authReady,
     currentUser,
     userProfile,
+    pendingRegistration,
     cloudDataLoaded,
     fatalError,
     theme,
@@ -108,7 +117,14 @@ export default function App() {
     p2pTransfers,
     myUpline,
     invitedReferrals,
+    referralBonuses,
     squarePosts,
+    chatMessages,
+    chatPins,
+    isVerifiedOwner,
+    canViewRegistrationRegistry,
+    registrationRegistry,
+    handleCompleteRegistration,
     handleSignOut,
     handleLookupP2PRecipient,
     handleSendP2PTransfer,
@@ -116,6 +132,10 @@ export default function App() {
     handleClaimReferralBonus,
     handlePublishSquarePost,
     handleDeleteSquarePost,
+    handleSendChatMessage,
+    handleDeleteChatMessage,
+    handlePinChatMessage,
+    handleUnpinChatMessage,
   } = useFirestoreSession({
     nodeState,
     setNodeState,
@@ -145,7 +165,7 @@ export default function App() {
     updateNotifPrefs,
   } = useSquareNewsFeed({
     currentUid: currentUser?.uid ?? null,
-    cloudDataLoaded,
+    cloudDataLoaded: cloudDataLoaded && !pendingRegistration,
     showToast,
   });
 
@@ -230,6 +250,7 @@ export default function App() {
         squarePosts,
         p2pTransfers,
         invitedReferrals,
+        referralBonuses,
         notifPrefs,
       }),
     [
@@ -237,6 +258,7 @@ export default function App() {
       currentUser?.uid,
       hasProactiveAlert,
       invitedReferrals,
+      referralBonuses,
       nodeState.claimHistory,
       nodeState.depositHistory,
       nodeState.isRunning,
@@ -265,6 +287,41 @@ export default function App() {
       ).length,
     [notifications]
   );
+
+  const [lastSeenChatMs, setLastSeenChatMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const storageKey = `bossx_chat_last_seen_${currentUser.uid}`;
+    const stored = safeGetStorageItem(storageKey);
+    const parsed = stored ? Number(stored) : NaN;
+    if (Number.isFinite(parsed) && parsed > 0) {
+      setLastSeenChatMs(parsed);
+    } else {
+      const now = Date.now();
+      setLastSeenChatMs(now);
+      safeSetStorageItem(storageKey, String(now));
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!currentUser || activeMenu !== 'chatroom') return;
+    const latestMsgMs =
+      chatMessages.length > 0
+        ? chatMessages[chatMessages.length - 1].createdAtMs
+        : Date.now();
+    const seenAt = Math.max(Date.now(), latestMsgMs);
+    setLastSeenChatMs(seenAt);
+    safeSetStorageItem(`bossx_chat_last_seen_${currentUser.uid}`, String(seenAt));
+  }, [activeMenu, chatMessages, currentUser]);
+
+  const unreadChatCount = useMemo(() => {
+    if (!currentUser || activeMenu === 'chatroom') return 0;
+    return chatMessages.filter(
+      (item) =>
+        item.authorUid !== currentUser.uid && item.createdAtMs > lastSeenChatMs
+    ).length;
+  }, [activeMenu, chatMessages, currentUser, lastSeenChatMs]);
 
   const handleMarkNotificationRead = useCallback(
     (id: string) => {
@@ -338,7 +395,20 @@ export default function App() {
     [refreshSquareFeed]
   );
 
-  if (!authReady || (currentUser && !cloudDataLoaded)) {
+  const isSessionLoading = !authReady || (Boolean(currentUser) && !cloudDataLoaded);
+
+  useEffect(() => {
+    if (!isSessionLoading) {
+      setLoadingTakesLong(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setLoadingTakesLong(true);
+    }, 7000);
+    return () => window.clearTimeout(timer);
+  }, [isSessionLoading]);
+
+  if (isSessionLoading) {
     return (
       <div className="flex min-h-dvh w-full flex-col items-center justify-center gap-4 bg-[#F4F5F7] px-4 text-slate-900 dark:bg-[#07090E] dark:text-[#F3F4F6]">
         <BossXLogo />
@@ -346,6 +416,32 @@ export default function App() {
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#C9A24D] border-t-transparent dark:border-[#E8C76A]" />
           <span>Menyiapkan sesi validator BossX...</span>
         </div>
+        {loadingTakesLong && (
+          <div className="mt-2 flex flex-col items-center gap-2.5 text-center">
+            <p className="max-w-xs text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+              Koneksi cloud membutuhkan waktu lebih lama dari biasanya. Anda
+              dapat memuat ulang halaman atau masuk kembali.
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="rounded-xl border border-[#C9A24D]/45 bg-[#C9A24D]/12 px-3.5 py-2 text-xs font-semibold text-[#8A691E] hover:bg-[#C9A24D]/20 dark:border-[#E2BC5E]/40 dark:bg-[#E2BC5E]/12 dark:text-[#F3D78B]"
+              >
+                Muat Ulang
+              </button>
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={handleHeaderSignOut}
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/[0.12] dark:bg-[#0D1322] dark:text-slate-200"
+                >
+                  Keluar Akun
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -358,6 +454,24 @@ export default function App() {
         onAuthIntent={(intent) => {
           authIntentRef.current = intent;
         }}
+      />
+    );
+  }
+
+  if (pendingRegistration) {
+    return (
+      <RegistrationActivationView
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        email={pendingRegistration.email}
+        photoURL={pendingRegistration.photoURL}
+        authProvider={pendingRegistration.authProvider}
+        initialDisplayName={pendingRegistration.displayName}
+        initialReferralCode={pendingRegistration.initialReferralCode}
+        reason={pendingRegistration.reason}
+        initialError={pendingRegistration.initialError}
+        onCompleteRegistration={handleCompleteRegistration}
+        onCancelAndSignOut={handleHeaderSignOut}
       />
     );
   }
@@ -377,6 +491,7 @@ export default function App() {
         onToggleAgent={handleToggleAgent}
         hasProactiveAlert={hasProactiveAlert}
         unreadNewsCount={unreadNewsCount}
+        unreadChatCount={unreadChatCount}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -400,6 +515,7 @@ export default function App() {
         <main className="flex-1 p-3.5 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:p-6 sm:pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-6 lg:p-8">
           {activeMenu === 'dashboard' ? (
             <DashboardView
+              accessKeys={accessKeys}
               activeKeyCode={nodeState.activeKeyCode}
               activeStakeAmount={nodeState.activeStakeAmount}
               rewardPerSecond={activeRewardPerSecond}
@@ -479,12 +595,30 @@ export default function App() {
                   onDeletePost={handleDeleteSquarePost}
                   onNavigateToMarket={handleGoToMarket}
                 />
+              ) : activeMenu === 'chatroom' ? (
+                <ChatRoomView
+                  currentUid={currentUser.uid}
+                  myDisplayName={effectiveProfile.displayName}
+                  myValidatorUid={effectiveProfile.validatorUid}
+                  myPhotoURL={effectiveProfile.photoURL}
+                  isOwner={isVerifiedOwner}
+                  messages={chatMessages}
+                  pins={chatPins}
+                  onSendMessage={handleSendChatMessage}
+                  onDeleteMessage={handleDeleteChatMessage}
+                  onPinMessage={handlePinChatMessage}
+                  onUnpinMessage={handleUnpinChatMessage}
+                  onCopySuccess={showToast}
+                />
               ) : activeMenu === 'referral' ? (
                 <ReferralView
                   myValidatorUid={effectiveProfile.validatorUid}
                   bossxBalance={nodeState.bossxBalance}
                   myUpline={myUpline}
                   invitedMembers={invitedReferrals}
+                  referralBonuses={referralBonuses}
+                  canViewRegistrationRegistry={canViewRegistrationRegistry}
+                  registrationRegistry={registrationRegistry}
                   onBindReferrer={handleBindReferrer}
                   onClaimReferralBonus={handleClaimReferralBonus}
                 />
@@ -507,6 +641,7 @@ export default function App() {
         onSelectMenu={setActiveMenu}
         onOpenMenuDrawer={handleOpenMobileSidebar}
         unreadNewsCount={unreadNewsCount}
+        unreadChatCount={unreadChatCount}
         hasProactiveAlert={hasProactiveAlert}
       />
 

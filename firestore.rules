@@ -28,6 +28,29 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isPrimaryOwnerVerified() {
+      return isSignedIn()
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true
+        && 'email' in request.auth.token
+        && request.auth.token.email in [
+          'mercuryyee@gmail.com',
+          'muliawan.yee@gmail.com',
+          'bossx.yee@gmail.com'
+        ];
+    }
+
+    function isRegistrationViewerVerified() {
+      return isPrimaryOwnerVerified()
+        || (
+          isSignedIn()
+          && 'email_verified' in request.auth.token
+          && request.auth.token.email_verified == true
+          && 'email' in request.auth.token
+          && request.auth.token.email == 'ry.official87@gmail.com'
+        );
+    }
+
     function hasMatchingRefereeStake(userId, stakeAmount) {
       return exists(/databases/$(database)/documents/masternodeStates/$(userId))
         && (
@@ -36,6 +59,28 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys[0].stakeAmount == stakeAmount
           )
           || get(/databases/$(database)/documents/masternodeStates/$(userId)).data.activeStakeAmount == stakeAmount
+        );
+    }
+
+    function hasMatchingKeyBonusStake(userId, slotIndex, keyId, stakeAmount) {
+      return exists(/databases/$(database)/documents/masternodeStates/$(userId))
+        && (
+          (slotIndex == 1
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys.size() > 1
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys[1].id == keyId
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys[1].stakeAmount == stakeAmount)
+          || (slotIndex == 2
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys.size() > 2
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys[2].id == keyId
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys[2].stakeAmount == stakeAmount)
+          || (slotIndex == 3
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys.size() > 3
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys[3].id == keyId
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys[3].stakeAmount == stakeAmount)
+          || (slotIndex == 4
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys.size() > 4
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys[4].id == keyId
+            && get(/databases/$(database)/documents/masternodeStates/$(userId)).data.accessKeys[4].stakeAmount == stakeAmount)
         );
     }
 
@@ -165,6 +210,7 @@ service cloud.firestore {
           'usdtBalance',
           'bossxBalance',
           'btcBalance',
+          'btcResetApplied',
           'lastTickAt',
           'lastStoppedAtMs',
           'dailyActivations',
@@ -209,6 +255,7 @@ service cloud.firestore {
         && data.bossxBalance >= 0
         && data.btcBalance is number
         && data.btcBalance >= 0
+        && (!('btcResetApplied' in data) || data.btcResetApplied is bool)
         && data.lastTickAt is number
         && data.lastTickAt >= 0
         && data.lastStoppedAtMs is number
@@ -220,7 +267,7 @@ service cloud.firestore {
         && data.claimHistory.size() <= 100
         && (data.claimHistory.size() == 0 || data.claimHistory[0] is map)
         && data.accessKeys is list
-        && data.accessKeys.size() <= 10
+        && data.accessKeys.size() <= 5
         && (data.accessKeys.size() == 0 || data.accessKeys[0] is map)
         && data.logs is list
         && data.logs.size() <= 120
@@ -367,6 +414,91 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidReferralBonus(data) {
+      return data.keys().hasAll([
+          'id',
+          'refereeUid',
+          'refereeValidatorUid',
+          'refereeDisplayName',
+          'referrerUid',
+          'referrerValidatorUid',
+          'referrerDisplayName',
+          'slotIndex',
+          'keyId',
+          'keyCode',
+          'stakeAmount',
+          'rewardBossx',
+          'rewardStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'refereeUid',
+          'refereeValidatorUid',
+          'refereeDisplayName',
+          'referrerUid',
+          'referrerValidatorUid',
+          'referrerDisplayName',
+          'slotIndex',
+          'keyId',
+          'keyCode',
+          'stakeAmount',
+          'rewardBossx',
+          'rewardStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id.size() >= 1
+        && data.id.size() <= 128
+        && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.refereeUid is string
+        && data.refereeUid.size() >= 1
+        && data.refereeUid.size() <= 128
+        && data.refereeUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.refereeValidatorUid is string
+        && data.refereeValidatorUid.size() >= 1
+        && data.refereeValidatorUid.size() <= 24
+        && data.refereeValidatorUid.matches('^[a-z0-9_\\-]+$')
+        && data.refereeDisplayName is string
+        && data.refereeDisplayName.size() >= 1
+        && data.refereeDisplayName.size() <= 80
+        && data.referrerUid is string
+        && data.referrerUid.size() >= 1
+        && data.referrerUid.size() <= 128
+        && data.referrerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.referrerValidatorUid is string
+        && data.referrerValidatorUid.size() >= 1
+        && data.referrerValidatorUid.size() <= 24
+        && data.referrerValidatorUid.matches('^[a-z0-9_\\-]+$')
+        && data.referrerDisplayName is string
+        && data.referrerDisplayName.size() >= 1
+        && data.referrerDisplayName.size() <= 80
+        && data.slotIndex is int
+        && data.slotIndex >= 1
+        && data.slotIndex <= 4
+        && data.keyId is string
+        && data.keyId.size() >= 1
+        && data.keyId.size() <= 64
+        && data.keyId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.keyCode is string
+        && data.keyCode.size() >= 1
+        && data.keyCode.size() <= 64
+        && data.keyCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.stakeAmount is number
+        && data.stakeAmount >= 10
+        && data.stakeAmount <= 100000000
+        && data.rewardBossx is number
+        && data.rewardBossx > 0
+        && data.rewardBossx <= 5000000
+        && data.rewardBossx >= (data.stakeAmount * 0.05) - 0.000001
+        && data.rewardBossx <= (data.stakeAmount * 0.05) + 0.000001
+        && data.rewardStatus in ['pending', 'claimed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidSquarePost(data) {
       return data.keys().hasAll([
           'id',
@@ -422,15 +554,150 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSystemUidCounter(data) {
+      return data.keys().hasAll(['nextNumber', 'updatedAt'])
+        && data.keys().hasOnly(['nextNumber', 'updatedAt'])
+        && data.nextNumber is int
+        && data.nextNumber >= 102
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+          'id',
+          'channelId',
+          'authorUid',
+          'authorValidatorUid',
+          'authorDisplayName',
+          'authorPhotoURL',
+          'authorIsOwner',
+          'content',
+          'replyToId',
+          'replyToAuthorUid',
+          'replyToSnippet',
+          'visibility',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'channelId',
+          'authorUid',
+          'authorValidatorUid',
+          'authorDisplayName',
+          'authorPhotoURL',
+          'authorIsOwner',
+          'content',
+          'replyToId',
+          'replyToAuthorUid',
+          'replyToSnippet',
+          'visibility',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id.size() >= 1
+        && data.id.size() <= 128
+        && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.channelId in ['umum', 'market', 'node', 'p2p']
+        && data.authorUid is string
+        && data.authorUid == request.auth.uid
+        && data.authorUid.size() >= 1
+        && data.authorUid.size() <= 128
+        && data.authorUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.authorValidatorUid is string
+        && data.authorValidatorUid.size() >= 1
+        && data.authorValidatorUid.size() <= 24
+        && data.authorValidatorUid.matches('^[a-z0-9_\\-]+$')
+        && data.authorDisplayName is string
+        && data.authorDisplayName.size() >= 1
+        && data.authorDisplayName.size() <= 80
+        && data.authorPhotoURL is string
+        && data.authorPhotoURL.size() <= 500
+        && data.authorIsOwner is bool
+        && (!data.authorIsOwner || isPrimaryOwnerVerified())
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 400
+        && data.replyToId is string
+        && data.replyToId.size() <= 128
+        && (data.replyToId == '' || data.replyToId.matches('^[a-zA-Z0-9_\\-]+$'))
+        && data.replyToAuthorUid is string
+        && data.replyToAuthorUid.size() <= 24
+        && (data.replyToAuthorUid == '' || data.replyToAuthorUid.matches('^[a-z0-9_\\-]+$'))
+        && data.replyToSnippet is string
+        && data.replyToSnippet.size() <= 120
+        && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatPin(data) {
+      return data.keys().hasAll([
+          'channelId',
+          'messageId',
+          'authorValidatorUid',
+          'authorDisplayName',
+          'content',
+          'pinnedByUid',
+          'visibility',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'channelId',
+          'messageId',
+          'authorValidatorUid',
+          'authorDisplayName',
+          'content',
+          'pinnedByUid',
+          'visibility',
+          'updatedAt'
+        ])
+        && data.channelId in ['umum', 'market', 'node', 'p2p']
+        && data.messageId is string
+        && data.messageId.size() <= 128
+        && (data.messageId == '' || data.messageId.matches('^[a-zA-Z0-9_\\-]+$'))
+        && data.authorValidatorUid is string
+        && data.authorValidatorUid.size() <= 24
+        && (data.authorValidatorUid == '' || data.authorValidatorUid.matches('^[a-z0-9_\\-]+$'))
+        && data.authorDisplayName is string
+        && data.authorDisplayName.size() >= 1
+        && data.authorDisplayName.size() <= 80
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 300
+        && data.pinnedByUid is string
+        && data.pinnedByUid == request.auth.uid
+        && data.pinnedByUid.size() >= 1
+        && data.pinnedByUid.size() <= 128
+        && data.pinnedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.visibility == 'public'
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId)
+        && (isOwner(userId) || isRegistrationViewerVerified());
+      allow list: if isRegistrationViewerVerified();
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == userId
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (
+            'email_verified' in request.auth.token
+            && request.auth.token.email_verified == true
+            && 'email' in request.auth.token
+            && request.auth.token.email in [
+              'mercuryyee@gmail.com',
+              'muliawan.yee@gmail.com',
+              'bossx.yee@gmail.com'
+            ]
+          )
+          || existsAfter(/databases/$(database)/documents/referrals/$(userId))
+        );
       allow update: if isSignedIn()
         && isValidId(userId)
         && isValidUserProfile(incoming())
@@ -479,6 +746,7 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isValidId(userId)
         && isOwner(userId)
+        && exists(/databases/$(database)/documents/users/$(userId))
         && isValidMasternodeState(incoming())
         && incoming().ownerId == userId
         && incoming().updatedAt == request.time;
@@ -503,6 +771,7 @@ service cloud.firestore {
           'usdtBalance',
           'bossxBalance',
           'btcBalance',
+          'btcResetApplied',
           'lastTickAt',
           'lastStoppedAtMs',
           'dailyActivations',
@@ -563,9 +832,17 @@ service cloud.firestore {
     match /referrals/{userId} {
       allow get: if isValidId(userId)
         && isSignedIn()
-        && (userId == request.auth.uid || (resource != null && (existing().refereeUid == request.auth.uid || existing().referrerUid == request.auth.uid)));
+        && (
+          isRegistrationViewerVerified()
+          || userId == request.auth.uid
+          || (resource != null && (existing().refereeUid == request.auth.uid || existing().referrerUid == request.auth.uid))
+        );
       allow list: if isSignedIn()
-        && (resource.data.refereeUid == request.auth.uid || resource.data.referrerUid == request.auth.uid);
+        && (
+          isRegistrationViewerVerified()
+          || resource.data.refereeUid == request.auth.uid
+          || resource.data.referrerUid == request.auth.uid
+        );
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidReferral(incoming())
@@ -596,7 +873,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && existing().rewardStatus == 'pending'
         && (
-          // Action 1: Referee unlocks 5% bonus once they purchase/activate an Access Key
+          // Action 1: Referee unlocks 5% bonus once they purchase/activate their 1st Access Key
           (
             existing().refereeUid == request.auth.uid
             && existing().refereeStakeAmount == 0
@@ -629,6 +906,76 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /referralBonuses/{bonusId} {
+      allow get: if isValidId(bonusId)
+        && isSignedIn()
+        && (
+          isRegistrationViewerVerified()
+          || bonusId == request.auth.uid + '_key_1'
+          || bonusId == request.auth.uid + '_key_2'
+          || bonusId == request.auth.uid + '_key_3'
+          || bonusId == request.auth.uid + '_key_4'
+          || (resource != null && (existing().refereeUid == request.auth.uid || existing().referrerUid == request.auth.uid))
+        );
+      allow list: if isSignedIn()
+        && (
+          isRegistrationViewerVerified()
+          || resource.data.refereeUid == request.auth.uid
+          || resource.data.referrerUid == request.auth.uid
+        );
+      allow create: if isValidId(bonusId)
+        && isSignedIn()
+        && isValidReferralBonus(incoming())
+        && incoming().id == bonusId
+        && incoming().refereeUid == request.auth.uid
+        && incoming().referrerUid != request.auth.uid
+        && incoming().rewardStatus == 'pending'
+        && (
+          (incoming().slotIndex == 1 && bonusId == incoming().refereeUid + '_key_1')
+          || (incoming().slotIndex == 2 && bonusId == incoming().refereeUid + '_key_2')
+          || (incoming().slotIndex == 3 && bonusId == incoming().refereeUid + '_key_3')
+          || (incoming().slotIndex == 4 && bonusId == incoming().refereeUid + '_key_4')
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/referrals/$(incoming().refereeUid))
+        && get(/databases/$(database)/documents/referrals/$(incoming().refereeUid)).data.referrerUid == incoming().referrerUid
+        && get(/databases/$(database)/documents/referrals/$(incoming().refereeUid)).data.referrerValidatorUid == incoming().referrerValidatorUid
+        && hasMatchingKeyBonusStake(
+          incoming().refereeUid,
+          incoming().slotIndex,
+          incoming().keyId,
+          incoming().stakeAmount
+        );
+      allow update: if isSignedIn()
+        && isValidId(bonusId)
+        && isValidReferralBonus(incoming())
+        && existing().referrerUid == request.auth.uid
+        && existing().rewardStatus == 'pending'
+        && incoming().rewardStatus == 'claimed'
+        && incoming().id == existing().id
+        && incoming().refereeUid == existing().refereeUid
+        && incoming().refereeValidatorUid == existing().refereeValidatorUid
+        && incoming().refereeDisplayName == existing().refereeDisplayName
+        && incoming().referrerUid == existing().referrerUid
+        && incoming().referrerValidatorUid == existing().referrerValidatorUid
+        && incoming().referrerDisplayName == existing().referrerDisplayName
+        && incoming().slotIndex == existing().slotIndex
+        && incoming().keyId == existing().keyId
+        && incoming().keyCode == existing().keyCode
+        && incoming().stakeAmount == existing().stakeAmount
+        && incoming().rewardBossx == existing().rewardBossx
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'rewardStatus',
+          'updatedAt'
+        ])
+        && getAfter(/databases/$(database)/documents/masternodeStates/$(request.auth.uid)).data.bossxBalance
+          <= get(/databases/$(database)/documents/masternodeStates/$(request.auth.uid)).data.bossxBalance + existing().rewardBossx + 0.000001;
+      allow delete: if false;
+    }
+
     match /squarePosts/{postId} {
       allow get: if isValidId(postId)
         && isSignedIn()
@@ -647,6 +994,84 @@ service cloud.firestore {
       allow delete: if isValidId(postId)
         && isSignedIn()
         && existing().authorUid == request.auth.uid;
+    }
+
+    match /chatMessages/{messageId} {
+      allow get: if isValidId(messageId)
+        && isSignedIn()
+        && existing().visibility == 'public';
+      allow list: if isSignedIn()
+        && resource.data.visibility == 'public';
+      allow create: if isValidId(messageId)
+        && isSignedIn()
+        && isValidChatMessage(incoming())
+        && incoming().id == messageId
+        && incoming().authorUid == request.auth.uid
+        && incoming().visibility == 'public'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(messageId)
+        && isSignedIn()
+        && (existing().authorUid == request.auth.uid || isPrimaryOwnerVerified());
+    }
+
+    match /chatPins/{channelId} {
+      allow get: if isValidId(channelId)
+        && channelId in ['umum', 'market', 'node', 'p2p']
+        && isSignedIn()
+        && existing().visibility == 'public';
+      allow list: if isSignedIn()
+        && resource.data.visibility == 'public';
+      allow create: if isValidId(channelId)
+        && channelId in ['umum', 'market', 'node', 'p2p']
+        && isPrimaryOwnerVerified()
+        && isValidChatPin(incoming())
+        && incoming().channelId == channelId
+        && incoming().pinnedByUid == request.auth.uid
+        && incoming().visibility == 'public'
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(channelId)
+        && channelId in ['umum', 'market', 'node', 'p2p']
+        && isPrimaryOwnerVerified()
+        && isValidChatPin(incoming())
+        && incoming().channelId == existing().channelId
+        && incoming().pinnedByUid == request.auth.uid
+        && incoming().visibility == 'public'
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(channelId)
+        && channelId in ['umum', 'market', 'node', 'p2p']
+        && isPrimaryOwnerVerified();
+    }
+
+    match /systemCounters/{counterId} {
+      allow get: if isValidId(counterId)
+        && counterId == 'validatorUid'
+        && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(counterId)
+        && counterId == 'validatorUid'
+        && isSignedIn()
+        && isValidSystemUidCounter(incoming())
+        && incoming().nextNumber >= 102
+        && incoming().nextNumber <= 111
+        && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isValidId(counterId)
+        && counterId == 'validatorUid'
+        && isSignedIn()
+        && isValidSystemUidCounter(incoming())
+        && incoming().nextNumber >= existing().nextNumber + 1
+        && incoming().nextNumber <= existing().nextNumber + 10
+        && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nextNumber',
+          'updatedAt'
+        ]);
+      allow delete: if false;
     }
   }
 }

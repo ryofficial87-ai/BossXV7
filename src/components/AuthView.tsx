@@ -12,6 +12,7 @@ import {
   AtSign,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
   Mail,
   Moon,
@@ -22,22 +23,42 @@ import {
 import {type FormEvent, useEffect, useRef, useState} from 'react';
 import authVaultShowcase from '../assets/images/auth_vault_showcase_1795998588269.jpg';
 import {auth, googleProvider} from '../firebase';
+import {USERNAME_PATTERN, usernameToSyntheticEmail} from '../types/auth';
 import {
-  USERNAME_PATTERN,
-  type AuthProviderKind,
-  usernameToSyntheticEmail,
-} from '../types/auth';
+  STORAGE_KEYS,
+  safeGetStorageItem,
+  safeRemoveStorageItem,
+  safeSetStorageItem,
+  type AuthIntentInfo,
+} from '../utils/masternodeEngine';
 import {BossXLogo} from './BossXLogo';
 import {LandingContentSections} from './LandingContentSections';
 
 interface AuthViewProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
-  onAuthIntent?: (intent: {
-    authProvider: AuthProviderKind;
-    username?: string;
-    displayName?: string;
-  }) => void;
+  onAuthIntent?: (intent: AuthIntentInfo) => void;
+}
+
+function normalizeReferralInput(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^@+/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_\-]/g, '')
+    .slice(0, 24);
+}
+
+function readInitialReferralCode(): string {
+  if (typeof window !== 'undefined') {
+    const urlRef = new URLSearchParams(window.location.search).get('ref');
+    const normalizedUrlRef = urlRef ? normalizeReferralInput(urlRef) : '';
+    if (normalizedUrlRef) {
+      return normalizedUrlRef;
+    }
+  }
+  const stored = safeGetStorageItem(STORAGE_KEYS.pendingRefCode);
+  return stored ? normalizeReferralInput(stored) : '';
 }
 
 type AuthMode = 'login' | 'register';
@@ -140,9 +161,13 @@ export function AuthView({
   onToggleTheme,
   onAuthIntent,
 }: AuthViewProps) {
-  const [mode, setMode] = useState<AuthMode>('login');
+  const [initialRefCode] = useState<string>(() => readInitialReferralCode());
+  const [mode, setMode] = useState<AuthMode>(() =>
+    initialRefCode ? 'register' : 'login'
+  );
   const [method, setMethod] = useState<CredentialMethod>('username');
   const [displayName, setDisplayName] = useState('');
+  const [referralCode, setReferralCode] = useState<string>(initialRefCode);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -164,7 +189,16 @@ export function AuthView({
     if (typeof window !== 'undefined') {
       try {
         if (window.sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY) === '1') {
-          onAuthIntentRef.current?.({authProvider: 'google'});
+          const isRegisterRedirect =
+            safeGetStorageItem(STORAGE_KEYS.pendingRegisterIntent) === '1';
+          const storedRef = safeGetStorageItem(STORAGE_KEYS.pendingRefCode);
+          onAuthIntentRef.current?.({
+            authProvider: 'google',
+            authMode: isRegisterRedirect ? 'register' : 'login',
+            referralCode: storedRef
+              ? normalizeReferralInput(storedRef)
+              : undefined,
+          });
           setGoogleSubmitting(true);
         }
       } catch {
@@ -205,9 +239,29 @@ export function AuthView({
     setErrorBanner(null);
   };
 
+  const validateRegisterReferral = (): string | null => {
+    const cleanRef = normalizeReferralInput(referralCode);
+    if (!cleanRef || !/^[a-z0-9_\-]{1,24}$/.test(cleanRef)) {
+      setErrorBanner({
+        message:
+          'Kode referral aktif (@uid) wajib diisi sebelum mendaftar, termasuk saat mendaftar menggunakan akun Google.',
+        needsEmailProviderEnable: false,
+      });
+      return null;
+    }
+    return cleanRef;
+  };
+
   const handleCredentialSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setErrorBanner(null);
+
+    let cleanRefCode: string | undefined;
+    if (mode === 'register') {
+      const validated = validateRegisterReferral();
+      if (!validated) return;
+      cleanRefCode = validated;
+    }
 
     const trimmedPassword = password;
     if (trimmedPassword.length < 6) {
@@ -253,8 +307,17 @@ export function AuthView({
 
     setSubmitting(true);
     try {
+      if (mode === 'register' && cleanRefCode) {
+        safeSetStorageItem(STORAGE_KEYS.pendingRefCode, cleanRefCode);
+        safeSetStorageItem(STORAGE_KEYS.pendingRegisterIntent, '1');
+      } else {
+        safeRemoveStorageItem(STORAGE_KEYS.pendingRegisterIntent);
+      }
+
       onAuthIntent?.({
         authProvider: method,
+        authMode: mode,
+        referralCode: cleanRefCode,
         username: cleanUsername,
         displayName: cleanDisplayName,
       });
@@ -282,10 +345,27 @@ export function AuthView({
 
   const handleGoogleSignIn = async () => {
     setErrorBanner(null);
+
+    let cleanRefCode: string | undefined;
+    if (mode === 'register') {
+      const validated = validateRegisterReferral();
+      if (!validated) return;
+      cleanRefCode = validated;
+    }
+
     setGoogleSubmitting(true);
     try {
+      if (mode === 'register' && cleanRefCode) {
+        safeSetStorageItem(STORAGE_KEYS.pendingRefCode, cleanRefCode);
+        safeSetStorageItem(STORAGE_KEYS.pendingRegisterIntent, '1');
+      } else {
+        safeRemoveStorageItem(STORAGE_KEYS.pendingRegisterIntent);
+      }
+
       onAuthIntent?.({
         authProvider: 'google',
+        authMode: mode,
+        referralCode: cleanRefCode,
       });
       await signInWithPopup(auth, googleProvider);
       setGoogleSubmitting(false);
@@ -571,6 +651,36 @@ export function AuthView({
                 </div>
               )}
 
+              {/* Required Active Referral Code on Register (applies to Google, Username, Email) */}
+              {mode === 'register' && (
+                <div className="mt-4 rounded-2xl border border-[#C9A24D]/35 bg-[#C9A24D]/8 p-3.5 dark:border-[#E2BC5E]/30 dark:bg-[#E2BC5E]/6">
+                  <label
+                    htmlFor="auth-referral-code"
+                    className="mb-1.5 block text-xs font-semibold text-slate-800 dark:text-[#F3D78B]"
+                  >
+                    Kode Referral Aktif (@uid){' '}
+                    <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#9A7426] dark:text-[#E8C76A]" />
+                    <input
+                      id="auth-referral-code"
+                      type="text"
+                      maxLength={25}
+                      value={referralCode}
+                      onChange={(e) => setReferralCode(e.target.value)}
+                      placeholder="Contoh: 001x atau 101x"
+                      className="h-11 w-full rounded-xl border border-[#C9A24D]/45 bg-white pr-3.5 pl-10 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#C9A24D] focus:outline-none dark:border-[#E2BC5E]/35 dark:bg-[#070B13] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-[#E2BC5E]"
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                    Wajib diisi menggunakan @uid validator aktif untuk semua
+                    pendaftaran baru (termasuk via Google, Username, atau
+                    Email).
+                  </p>
+                </div>
+              )}
+
               {/* Credential Form */}
               <form
                 onSubmit={handleCredentialSubmit}
@@ -784,6 +894,12 @@ export function AuthView({
                       : 'Daftar dengan Google'}
                 </span>
               </button>
+
+              <p className="mt-2.5 text-center text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                {mode === 'login'
+                  ? 'Akun baru (termasuk Google) wajib daftar lewat tab Daftar Akun dengan kode referral aktif.'
+                  : 'Pastikan kode referral aktif (@uid) di atas sudah terisi sebelum menekan Daftar dengan Google.'}
+              </p>
             </div>
           </div>
         </div>

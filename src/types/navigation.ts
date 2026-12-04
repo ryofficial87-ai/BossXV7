@@ -6,6 +6,7 @@ export type NavMenuId =
   | 'p2p'
   | 'market'
   | 'square'
+  | 'chatroom'
   | 'referral'
   | 'setting';
 
@@ -50,6 +51,11 @@ export const NAV_MENUS: NavMenuItem[] = [
     id: 'square',
     label: 'BossX News',
     description: 'Feed berita resmi Binance, pasar kripto real-time, dan diskusi validator BossX',
+  },
+  {
+    id: 'chatroom',
+    label: 'Chat Room',
+    description: 'Ruang diskusi real-time antar validator BossX lintas topik',
   },
   {
     id: 'referral',

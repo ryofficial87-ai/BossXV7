@@ -1,20 +1,29 @@
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Clock,
   Coins,
   Copy,
+  Download,
   Gift,
   Info,
   Link2,
+  Mail,
   Percent,
+  Search,
   Share2,
+  ShieldCheck,
   UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
 import {type FormEvent, useMemo, useState} from 'react';
-import type {ReferralRecord} from '../types/masternode';
+import type {
+  ReferralBonusRecord,
+  ReferralRecord,
+  RegisteredValidatorRecord,
+} from '../types/masternode';
 import {copyTextToClipboard} from '../utils/clipboard';
 import {BossXLogoMark} from './BossXLogo';
 
@@ -23,9 +32,12 @@ interface ReferralViewProps {
   bossxBalance: number;
   myUpline: ReferralRecord | null;
   invitedMembers: ReferralRecord[];
+  referralBonuses?: ReferralBonusRecord[];
+  canViewRegistrationRegistry?: boolean;
+  registrationRegistry?: RegisteredValidatorRecord[];
   onBindReferrer: (rawCode: string) => Promise<{ok: boolean; message: string}>;
   onClaimReferralBonus: (
-    refereeUids?: string[]
+    target?: string[] | {referralRefereeUids?: string[]; bonusIds?: string[]}
   ) => Promise<{ok: boolean; message: string}>;
 }
 
@@ -36,12 +48,17 @@ export function ReferralView({
   bossxBalance,
   myUpline,
   invitedMembers,
+  referralBonuses = [],
+  canViewRegistrationRegistry = false,
+  registrationRegistry = [],
   onBindReferrer,
   onClaimReferralBonus,
 }: ReferralViewProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copyWarning, setCopyWarning] = useState<string | null>(null);
+  const [registrySearch, setRegistrySearch] = useState('');
+  const [copiedEmailUid, setCopiedEmailUid] = useState<string | null>(null);
 
   const [referrerInput, setReferrerInput] = useState('');
   const [isBinding, setIsBinding] = useState(false);
@@ -68,6 +85,22 @@ export function ReferralView({
     [invitedMembers]
   );
 
+  const bonusesByReferee = useMemo(() => {
+    const map = new Map<string, ReferralBonusRecord[]>();
+    for (const bonus of referralBonuses) {
+      const list = map.get(bonus.refereeUid) ?? [];
+      list.push(bonus);
+      map.set(bonus.refereeUid, list);
+    }
+    for (const [k, list] of map.entries()) {
+      map.set(
+        k,
+        [...list].sort((a, b) => a.slotIndex - b.slotIndex)
+      );
+    }
+    return map;
+  }, [referralBonuses]);
+
   const stats = useMemo(() => {
     let claimedBossx = 0;
     let pendingBossx = 0;
@@ -83,13 +116,96 @@ export function ReferralView({
       }
     }
 
+    for (const bonus of referralBonuses) {
+      if (bonus.rewardStatus === 'claimed') {
+        claimedBossx += bonus.rewardBossx;
+      } else if (bonus.rewardBossx > 0) {
+        pendingBossx += bonus.rewardBossx;
+      }
+    }
+
     return {
       totalInvites: sortedInvites.length,
       claimedBossx,
       pendingBossx,
       waitingStakeCount,
     };
-  }, [sortedInvites]);
+  }, [referralBonuses, sortedInvites]);
+
+  const filteredRegistry = useMemo(() => {
+    const q = registrySearch.trim().toLowerCase();
+    if (!q) return registrationRegistry;
+    return registrationRegistry.filter((item) => {
+      return (
+        item.email.toLowerCase().includes(q) ||
+        item.displayName.toLowerCase().includes(q) ||
+        item.validatorUid.toLowerCase().includes(q) ||
+        item.username.toLowerCase().includes(q) ||
+        item.referrerValidatorUid.toLowerCase().includes(q) ||
+        item.referrerDisplayName.toLowerCase().includes(q)
+      );
+    });
+  }, [registrationRegistry, registrySearch]);
+
+  const handleCopyRegistryEmail = async (uid: string, email: string) => {
+    if (!email) return;
+    const ok = await copyTextToClipboard(email);
+    if (!ok) return;
+    setCopiedEmailUid(uid);
+    window.setTimeout(() => {
+      setCopiedEmailUid((prev) => (prev === uid ? null : prev));
+    }, 1800);
+  };
+
+  const handleExportRegistryCsv = () => {
+    if (filteredRegistry.length === 0) return;
+    const escapeCell = (raw: string) => {
+      const safeFormula = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      return `"${safeFormula.replace(/"/g, '""')}"`;
+    };
+    const headers = [
+      'Validator UID',
+      'Nama',
+      'Email',
+      'Username',
+      'Metode Daftar',
+      'Pengundang UID',
+      'Nama Pengundang',
+      'Jumlah Key',
+      'Total Access Key (BossX)',
+      'Total Bonus 5% (BossX)',
+      'Indikasi Self-Referral',
+      'Waktu Daftar',
+    ];
+    const rows = filteredRegistry.map((item) => [
+      `@${item.validatorUid}`,
+      item.displayName,
+      item.email,
+      item.username,
+      item.authProvider,
+      item.referrerValidatorUid ? `@${item.referrerValidatorUid}` : '-',
+      item.referrerDisplayName || '-',
+      String(item.accessKeyCount ?? 0),
+      String(item.refereeStakeAmount || 0),
+      String(item.totalBonusBossx ?? 0),
+      item.isSuspectedSelfReferral ? 'Ya (Email Kanonik Sama)' : 'Tidak',
+      item.createdAtText,
+    ]);
+    const csvContent = [headers, ...rows]
+      .map((line) => line.map((cell) => escapeCell(cell)).join(','))
+      .join('\n');
+    const blob = new Blob([`\uFEFF${csvContent}`], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `bossx-pendaftar-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   const handleCopyCode = async () => {
     setCopyWarning(null);
@@ -152,9 +268,37 @@ export function ReferralView({
     }
   };
 
-  const handleClaimSingle = async (refereeUid: string) => {
+  const handleClaimMemberPrimary = async (refereeUid: string) => {
     setClaimFeedback(null);
-    setClaimingUid(refereeUid);
+    setClaimingUid(`key1-${refereeUid}`);
+    try {
+      const result = await onClaimReferralBonus({referralRefereeUids: [refereeUid]});
+      setClaimFeedback({
+        type: result.ok ? 'success' : 'error',
+        text: result.message,
+      });
+    } finally {
+      setClaimingUid(null);
+    }
+  };
+
+  const handleClaimExtraBonus = async (bonusId: string) => {
+    setClaimFeedback(null);
+    setClaimingUid(`bonus-${bonusId}`);
+    try {
+      const result = await onClaimReferralBonus({bonusIds: [bonusId]});
+      setClaimFeedback({
+        type: result.ok ? 'success' : 'error',
+        text: result.message,
+      });
+    } finally {
+      setClaimingUid(null);
+    }
+  };
+
+  const handleClaimMemberAll = async (refereeUid: string) => {
+    setClaimFeedback(null);
+    setClaimingUid(`member-${refereeUid}`);
     try {
       const result = await onClaimReferralBonus([refereeUid]);
       setClaimFeedback({
@@ -198,7 +342,7 @@ export function ReferralView({
             </h2>
           </div>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
-            Bagikan kode referral @{cleanCode} dan dapatkan bonus {REFERRAL_RATE_PERCENT}% dari setiap pembelian Access Key validator yang Anda undang.
+            Bagikan kode referral @{cleanCode} dan dapatkan bonus {REFERRAL_RATE_PERCENT}% setiap kali validator undangan membeli Access Key ke-1 hingga ke-5.
           </p>
         </div>
 
@@ -400,7 +544,7 @@ export function ReferralView({
               <div className="flex items-start gap-2.5 rounded-xl border border-[#C9A24D]/30 bg-[#C9A24D]/[0.06] p-3.5 text-xs text-slate-600 dark:border-[#E2BC5E]/25 dark:text-slate-300">
                 <Percent className="mt-0.5 h-4 w-4 shrink-0 text-[#9A7426] dark:text-[#E8C76A]" />
                 <p className="leading-relaxed">
-                  Skema bonus <span className="font-semibold text-slate-900 dark:text-slate-100">{REFERRAL_RATE_PERCENT}%</span> dihitung otomatis saat validator undangan membeli Access Key (misal pembelian Access Key <span className="font-mono font-semibold">1.000 BossX</span> menghasilkan bonus <span className="font-mono font-semibold text-[#9A7426] dark:text-[#E8C76A]">50 BossX</span>).
+                  Skema bonus <span className="font-semibold text-slate-900 dark:text-slate-100">{REFERRAL_RATE_PERCENT}%</span> diberikan otomatis setiap kali downline membeli Access Key ke-1 hingga ke-5 (misal pembelian <span className="font-mono font-semibold">1.000 BossX</span> menghasilkan bonus <span className="font-mono font-semibold text-[#9A7426] dark:text-[#E8C76A]">50 BossX</span>, berlaku anti self-referral).
                 </p>
               </div>
             </div>
@@ -527,10 +671,18 @@ export function ReferralView({
           ) : (
             <ul className="mt-4 max-h-[540px] space-y-3 overflow-y-auto pr-1">
               {sortedInvites.map((member) => {
-                const isClaimed = member.rewardStatus === 'claimed';
-                const isWaitingStake = member.rewardBossx <= 0;
-                const isClaimingThis =
-                  claimingUid === member.refereeUid || claimingUid === 'ALL';
+                const memberExtraBonuses = bonusesByReferee.get(member.refereeUid) ?? [];
+                const isPrimaryClaimed = member.rewardStatus === 'claimed';
+                const isWaitingPrimaryStake = member.rewardBossx <= 0;
+                const pendingForMember =
+                  (!isPrimaryClaimed && member.rewardBossx > 0 ? member.rewardBossx : 0) +
+                  memberExtraBonuses.reduce(
+                    (sum, b) => (b.rewardStatus === 'pending' ? sum + b.rewardBossx : sum),
+                    0
+                  );
+                const pendingCountForMember =
+                  (!isPrimaryClaimed && member.rewardBossx > 0 ? 1 : 0) +
+                  memberExtraBonuses.filter((b) => b.rewardStatus === 'pending').length;
 
                 return (
                   <li
@@ -547,49 +699,125 @@ export function ReferralView({
                         </p>
                       </div>
 
-                      {isClaimed ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-[#22C55E] whitespace-nowrap">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>Terklaim</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {pendingCountForMember > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => void handleClaimMemberAll(member.refereeUid)}
+                            disabled={claimingUid !== null}
+                            className="bossx-btn-gold inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[11px] font-bold disabled:opacity-60 transition-all whitespace-nowrap"
+                          >
+                            <Coins className="h-3 w-3" />
+                            <span>
+                              {claimingUid === `member-${member.refereeUid}` || claimingUid === 'ALL'
+                                ? 'Proses...'
+                                : `Klaim Semua (+${Number(pendingForMember.toFixed(4))})`}
+                            </span>
+                          </button>
+                        )}
+                        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {member.createdAtText}
                         </span>
-                      ) : isWaitingStake ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap">
-                          <Clock className="h-3.5 w-3.5" />
-                          <span>Menunggu Access Key</span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleClaimSingle(member.refereeUid)}
-                          disabled={claimingUid !== null}
-                          className="bossx-btn-gold inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[11px] font-bold disabled:opacity-60 transition-all whitespace-nowrap"
-                        >
-                          <Coins className="h-3 w-3" />
-                          <span>
-                            {isClaimingThis
-                              ? 'Proses...'
-                              : `Klaim +${Number(member.rewardBossx.toFixed(4))} BossX`}
-                          </span>
-                        </button>
-                      )}
+                      </div>
                     </div>
 
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2 text-xs dark:border-white/[0.06]">
-                      <div>
-                        <span className="font-mono font-bold text-[#9A7426] dark:text-[#E8C76A] tabular-nums">
-                          {isWaitingStake
-                            ? `Bonus ${REFERRAL_RATE_PERCENT}% (belum beli Access Key)`
-                            : `+${member.rewardBossx.toFixed(8)} BOSSX (${REFERRAL_RATE_PERCENT}%)`}
-                        </span>
-                        {member.refereeStakeAmount > 0 && (
-                          <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                            · Pembelian Access Key {member.refereeStakeAmount.toLocaleString('id-ID')} BossX
+                    <div className="mt-3 space-y-2 border-t border-slate-200/70 pt-2.5 text-xs dark:border-white/[0.06]">
+                      {/* Key #1 Row */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-white/75 px-3 py-2 dark:border-white/[0.05] dark:bg-[#070E1C]/60">
+                        <div className="min-w-0">
+                          <span className="font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                            Key #1
                           </span>
+                          {member.refereeStakeAmount > 0 ? (
+                            <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                              {member.refereeStakeAmount.toLocaleString('id-ID')} BossX ·{' '}
+                              <strong className="text-[#9A7426] dark:text-[#E8C76A]">
+                                +{member.rewardBossx.toFixed(4)} BossX (5%)
+                              </strong>
+                            </span>
+                          ) : (
+                            <span className="ml-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              Belum membeli Access Key
+                            </span>
+                          )}
+                        </div>
+
+                        {isPrimaryClaimed ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-[#22C55E] whitespace-nowrap">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Terklaim</span>
+                          </span>
+                        ) : isWaitingPrimaryStake ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                            <Clock className="h-3.5 w-3.5" />
+                            <span>Menunggu Key #1</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleClaimMemberPrimary(member.refereeUid)}
+                            disabled={claimingUid !== null}
+                            className="bossx-btn-gold inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold disabled:opacity-60 transition-all whitespace-nowrap"
+                          >
+                            <Coins className="h-3 w-3" />
+                            <span>
+                              {claimingUid === `key1-${member.refereeUid}` ||
+                              claimingUid === `member-${member.refereeUid}` ||
+                              claimingUid === 'ALL'
+                                ? 'Proses...'
+                                : `Klaim +${Number(member.rewardBossx.toFixed(4))}`}
+                            </span>
+                          </button>
                         )}
                       </div>
-                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                        {member.createdAtText}
-                      </span>
+
+                      {/* Keys #2..#5 Rows */}
+                      {memberExtraBonuses.map((bonus) => {
+                        const isBonusClaimed = bonus.rewardStatus === 'claimed';
+                        const isClaimingThisBonus =
+                          claimingUid === `bonus-${bonus.id}` ||
+                          claimingUid === `member-${member.refereeUid}` ||
+                          claimingUid === 'ALL';
+                        return (
+                          <div
+                            key={bonus.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-white/75 px-3 py-2 dark:border-white/[0.05] dark:bg-[#070E1C]/60"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-mono text-[11px] font-bold text-cyan-700 dark:text-[#22D3EE]">
+                                Key #{bonus.slotIndex + 1}
+                              </span>
+                              <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                {bonus.stakeAmount.toLocaleString('id-ID')} BossX ·{' '}
+                                <strong className="text-[#9A7426] dark:text-[#E8C76A]">
+                                  +{bonus.rewardBossx.toFixed(4)} BossX (5%)
+                                </strong>
+                              </span>
+                            </div>
+
+                            {isBonusClaimed ? (
+                              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-[#22C55E] whitespace-nowrap">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>Terklaim</span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void handleClaimExtraBonus(bonus.id)}
+                                disabled={claimingUid !== null}
+                                className="bossx-btn-gold inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold disabled:opacity-60 transition-all whitespace-nowrap"
+                              >
+                                <Coins className="h-3 w-3" />
+                                <span>
+                                  {isClaimingThisBonus
+                                    ? 'Proses...'
+                                    : `Klaim +${Number(bonus.rewardBossx.toFixed(4))}`}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </li>
                 );
@@ -598,6 +826,198 @@ export function ReferralView({
           )}
         </section>
       </div>
+
+      {/* Admin-Only Global Registration & Referrer Data */}
+      {canViewRegistrationRegistry && (
+        <section
+          aria-label="Data Seluruh Pendaftar dan Pengundang"
+          className="bossx-surface rounded-2xl p-5 sm:p-6"
+        >
+          <div className="flex flex-col gap-3 border-b border-slate-200/80 pb-4 dark:border-white/[0.08] lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-[#9A7426] dark:text-[#E8C76A]" />
+                <h3 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  Data Seluruh Pendaftar &amp; Pengundang
+                </h3>
+                <span className="rounded-md border border-[#C9A24D]/40 bg-[#C9A24D]/12 px-2 py-0.5 font-mono text-[11px] font-bold text-[#8A691E] dark:border-[#E2BC5E]/35 dark:text-[#F3D78B] tabular-nums">
+                  {filteredRegistry.length} Akun
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Pantau email setiap akun yang mendaftar beserta validator yang mereferensikannya secara real-time.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative min-w-[230px]">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={registrySearch}
+                  onChange={(e) => setRegistrySearch(e.target.value)}
+                  placeholder="Cari email, @uid, atau pengundang..."
+                  className="h-10 w-full rounded-xl border border-slate-200/90 bg-slate-50/70 pr-3 pl-8.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#C9A24D] focus:bg-white focus:outline-none dark:border-[#1F2D45] dark:bg-[#0E1729] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-[#E2BC5E]"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportRegistryCsv}
+                disabled={filteredRegistry.length === 0}
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#C9A24D]/40 bg-[#C9A24D]/12 px-3.5 text-xs font-semibold text-[#8A691E] hover:bg-[#C9A24D]/20 disabled:opacity-50 dark:border-[#E2BC5E]/35 dark:text-[#E8C76A] transition-colors whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Unduh CSV</span>
+              </button>
+            </div>
+          </div>
+
+          {filteredRegistry.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 text-center">
+              <Mail className="h-6 w-6 text-slate-400 dark:text-slate-500" />
+              <p className="mt-2.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+                {registrySearch.trim()
+                  ? 'Tidak ada pendaftar yang cocok dengan kata pencarian.'
+                  : 'Belum ada data pendaftar yang tercatat.'}
+              </p>
+            </div>
+          ) : (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-white/[0.08] dark:text-slate-400">
+                    <th className="py-2.5 pr-4">Pendaftar</th>
+                    <th className="py-2.5 pr-4">Email / Metode</th>
+                    <th className="py-2.5 pr-4">Direferensikan Oleh</th>
+                    <th className="py-2.5 pr-4">Status Access Key</th>
+                    <th className="py-2.5 text-right">Waktu Daftar</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                  {filteredRegistry.map((item) => {
+                    const isCopied = copiedEmailUid === item.uid;
+                    const providerLabel =
+                      item.authProvider === 'google'
+                        ? 'Google'
+                        : item.authProvider === 'username'
+                          ? 'Username'
+                          : 'Email';
+                    return (
+                      <tr
+                        key={item.uid}
+                        className="hover:bg-slate-50/70 dark:hover:bg-white/[0.02]"
+                      >
+                        <td className="py-3 pr-4 align-top">
+                          <p className="font-display font-semibold text-slate-900 dark:text-slate-100">
+                            {item.displayName}
+                          </p>
+                          <p className="mt-0.5 font-mono text-[11px] font-semibold text-cyan-700 dark:text-[#22D3EE]">
+                            @{item.validatorUid}
+                          </p>
+                        </td>
+
+                        <td className="py-3 pr-4 align-top">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                              {item.email || '-'}
+                            </span>
+                            {item.email && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyRegistryEmail(item.uid, item.email)
+                                }
+                                title="Salin email"
+                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:text-slate-900 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-slate-400 dark:hover:text-white"
+                              >
+                                {isCopied ? (
+                                  <Check className="h-3 w-3 text-emerald-500" />
+                                ) : (
+                                  <Copy className="h-3 w-3" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:bg-white/[0.08] dark:text-slate-300">
+                              {providerLabel}
+                            </span>
+                            {item.username && (
+                              <span className="font-mono">
+                                user: {item.username}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-3 pr-4 align-top">
+                          {item.referrerValidatorUid ? (
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="font-mono font-semibold text-[#9A7426] dark:text-[#E8C76A]">
+                                  @{item.referrerValidatorUid}
+                                </p>
+                                {item.isSuspectedSelfReferral && (
+                                  <span
+                                    title="Email kanonik sama dengan akun pengundang (indikasi self-referral)"
+                                    className="inline-flex items-center gap-1 rounded bg-rose-500/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-600 dark:bg-rose-400/15 dark:text-rose-300"
+                                  >
+                                    <AlertTriangle className="h-3 w-3" />
+                                    <span>Self-Ref</span>
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                {item.referrerDisplayName || 'Validator BossX'}
+                              </p>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {item.validatorUid === '001x'
+                                ? 'Master Owner Utama'
+                                : 'Tanpa Pengundang'}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3 pr-4 align-top">
+                          {item.refereeStakeAmount >= 10 ? (
+                            <div>
+                              <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-emerald-600 dark:text-[#22C55E] tabular-nums">
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                  {item.accessKeyCount ?? 1} Key ·{' '}
+                                  {item.refereeStakeAmount.toLocaleString('id-ID')}{' '}
+                                  BossX
+                                </span>
+                              </span>
+                              {(item.totalBonusBossx ?? 0) > 0 && (
+                                <p className="mt-0.5 font-mono text-[10px] text-[#9A7426] dark:text-[#E8C76A] tabular-nums">
+                                  Bonus 5%: +{(item.totalBonusBossx ?? 0).toFixed(4)} BossX
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                              <Clock className="h-3.5 w-3.5 shrink-0" />
+                              <span>Terdaftar</span>
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3 text-right align-top font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                          {item.createdAtText}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   KeyRound,
   LayoutDashboard,
+  MessageSquare,
   Newspaper,
   Settings,
   Users,
@@ -27,6 +28,7 @@ interface SidebarProps {
   onToggleAgent: () => void;
   hasProactiveAlert?: boolean;
   unreadNewsCount?: number;
+  unreadChatCount?: number;
 }
 
 const MENU_ICONS: Record<NavMenuId, typeof LayoutDashboard> = {
@@ -37,6 +39,7 @@ const MENU_ICONS: Record<NavMenuId, typeof LayoutDashboard> = {
   p2p: ArrowLeftRight,
   market: CandlestickChart,
   square: Newspaper,
+  chatroom: MessageSquare,
   referral: Users,
   setting: Settings,
 };
@@ -51,6 +54,7 @@ export const Sidebar = memo(function Sidebar({
   onToggleAgent,
   hasProactiveAlert = false,
   unreadNewsCount = 0,
+  unreadChatCount = 0,
 }: SidebarProps) {
   const handleItemClick = (id: NavMenuId) => {
     onSelectMenu(id);
@@ -141,6 +145,12 @@ export const Sidebar = memo(function Sidebar({
                     {!isCompact && item.id === 'square' && unreadNewsCount > 0 && (
                       <span className="ml-auto rounded px-1.5 py-0.5 font-mono text-[10px] font-bold bg-cyan-500/15 text-cyan-700 dark:bg-[#00E5FF]/15 dark:text-[#22D3EE] tabular-nums">
                         {unreadNewsCount > 99 ? '99+' : unreadNewsCount}
+                      </span>
+                    )}
+
+                    {!isCompact && item.id === 'chatroom' && unreadChatCount > 0 && (
+                      <span className="ml-auto rounded px-1.5 py-0.5 font-mono text-[10px] font-bold bg-[#C9A24D]/20 text-[#8A691E] dark:bg-[#E2BC5E]/20 dark:text-[#F3D78B] tabular-nums">
+                        {unreadChatCount > 99 ? '99+' : unreadChatCount}
                       </span>
                     )}
                   </button>

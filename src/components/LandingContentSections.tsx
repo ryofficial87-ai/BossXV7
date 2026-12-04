@@ -20,15 +20,15 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     id: 'purchase-and-fee',
-    question: 'Berapa minimal pembelian Access Key dan biaya pembuatannya?',
+    question: 'Berapa minimal pembelian Access Key dan batas maksimal per akun?',
     answer:
-      'Minimal pembelian 1 Access Key adalah 10 BossX dengan biaya pembuatan sebesar 1 BossX. Setiap akun dibatasi maksimal memiliki 1 Access Key aktif guna menjaga pemerataan dan stabilitas ekosistem validator.',
+      'Minimal pembelian 1 Access Key adalah 10 BossX dengan biaya pembuatan sebesar 1 BossX. Setiap akun dapat memiliki maksimal hingga 5 Access Key dengan nilai stake dan masa kontrak 40.000.000 detik masing-masing (tanpa pengembalian pokok setelah kontrak selesai).',
   },
   {
     id: 'daily-schedule',
     question: 'Bagaimana aturan jadwal validasi harian dan Auto-Stop pukul 06:00:00?',
     answer:
-      'Node validasi berhenti otomatis setiap hari pukul 06:00:00 untuk sinkronisasi harian. Validator dapat langsung menyalakan kembali tombol Power ON mulai pukul 06:00:01 agar laju perolehan reward tetap optimal sepanjang masa kontrak.',
+      'Node validasi berhenti otomatis setiap hari pukul 06:00:00 untuk sinkronisasi harian. Validator cukup menekan tombol Power ON 1 kali mulai pukul 06:00:01 untuk menjalankan kembali seluruh slot Access Key yang kontraknya masih aktif.',
   },
   {
     id: 'claim-and-withdraw',
@@ -40,7 +40,7 @@ const FAQ_ITEMS: FaqItem[] = [
     id: 'referral-bonus',
     question: 'Bagaimana cara kerja program Referral 5%?',
     answer:
-      'Setiap validator memiliki kode dan tautan referral unik berbasis @uid. Ketika pengguna baru mendaftar melalui tautan Anda dan melakukan pembelian Access Key pertama mereka, Anda berhak mengklaim bonus sebesar 5% dari nilai pembelian Access Key tersebut.',
+      'Setiap validator memiliki kode dan tautan referral unik berbasis @uid. Setiap kali validator yang Anda undang membeli Access Key ke-1 hingga ke-5, Anda berhak mengklaim bonus sebesar 5% dari nilai pembelian Access Key tersebut.',
   },
 ];
 
@@ -192,10 +192,10 @@ export function LandingContentSections({
             <div className="mt-6 grid grid-cols-1 gap-3.5 border-t border-slate-200/80 pt-5 dark:border-white/[0.08] sm:grid-cols-3 sm:gap-4">
               <div>
                 <p className="font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-slate-100">
-                  1 Akun · 1 Key
+                  1 Akun · Maks 5 Key
                 </p>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Batas kepemilikan aktif
+                  Kontrak independen per key
                 </p>
               </div>
               <div>
@@ -257,7 +257,7 @@ export function LandingContentSections({
               Bagikan tautan @uid dan klaim komisi Access Key
             </h3>
             <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Saat rekan yang Anda undang membeli Access Key pertama mereka, bonus 5% dari nilai pembelian langsung tersedia untuk diklaim ke saldo BossX Anda.
+              Setiap kali rekan yang Anda undang membeli Access Key ke-1 sampai ke-5, bonus 5% dari nilai pembelian langsung tersedia untuk diklaim ke saldo BossX Anda.
             </p>
           </article>
 

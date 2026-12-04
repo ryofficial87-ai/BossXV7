@@ -15,17 +15,21 @@ import type {
 import {
   CONTRACT_DURATION_SECONDS,
   DEFAULT_NODE_STATE,
-  advanceRewardSeconds,
+  MAX_ACCESS_KEYS,
+  advanceMultiKeyRewardSeconds,
   calculateRewardPerSecond,
-  computeContractRemainingSeconds,
   createLogEntry,
   findFirstSixAmAfter,
+  flushKeysSessionToPending,
   formatDateKey,
   formatDelayDuration,
   formatLogTimestamp,
   generateAccessKeyCode,
   getDefaultLogs,
   getRandomHex,
+  refreshAccessKeysRemaining,
+  summarizeAccessKeys,
+  type KeyAutoClaimBreakdown,
   type NodeState,
 } from '../utils/masternodeEngine';
 
@@ -58,6 +62,28 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
     []
   );
 
+  const appendAutoClaimLogs = useCallback(
+    (keyBreakdowns: KeyAutoClaimBreakdown[]) => {
+      for (const item of keyBreakdowns) {
+        const startMin = String(item.prevAutoClaimCount + 1).padStart(4, '0');
+        const endMin = String(item.newAutoClaimCount).padStart(4, '0');
+        const cycleTag =
+          item.cycles === 1 ? `#${endMin}` : `#${startMin}-#${endMin}`;
+        const shortCode =
+          item.code.length > 10
+            ? `${item.code.slice(0, 6)}...${item.code.slice(-4)}`
+            : item.code;
+
+        appendLog(
+          'success',
+          `Auto-claim cycle ${cycleTag} · Key #${item.slotNumber} (${shortCode}) done +${item.amount.toFixed(8)} BossX Token dipindahkan ke Reward Validasi · #${item.keyTotalAutoClaimed.toFixed(8)} BossX Token`,
+          new Date(item.completedAtMs)
+        );
+      }
+    },
+    [appendLog]
+  );
+
   const hasContractTimeRemaining = nodeState.remainingSeconds > 0;
 
   useEffect(() => {
@@ -65,28 +91,66 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
 
     const processTick = () => {
       const prev = nodeStateRef.current;
-      if (!prev.hasStarted) return;
+      const prevKeys = accessKeysRef.current;
+      const prevSummary = summarizeAccessKeys(prevKeys, Date.now());
+      if (!prev.hasStarted && !prevSummary.anyHasStarted) return;
 
       const nowMs = Date.now();
-      const nextRemainingSeconds = computeContractRemainingSeconds(
-        prev.contractStartedAt,
-        nowMs
-      );
-      const contractExpired = nextRemainingSeconds <= 0;
+      const updatedKeys = refreshAccessKeysRemaining(prevKeys, nowMs);
+      const nextSummary = summarizeAccessKeys(updatedKeys, nowMs);
+
+      const newlyExpiredKeys = updatedKeys.filter((nextKey) => {
+        if (nextKey.status !== 'redeemed') return false;
+        const prevKey = prevKeys.find((k) => k.id === nextKey.id);
+        const prevRem =
+          typeof prevKey?.remainingSeconds === 'number'
+            ? prevKey.remainingSeconds
+            : CONTRACT_DURATION_SECONDS;
+        return prevRem > 0 && (nextKey.remainingSeconds ?? 0) <= 0;
+      });
+
+      const nextRemainingSeconds = nextSummary.redeemedKeys.length > 0
+        ? nextSummary.maxRemainingSeconds
+        : prev.remainingSeconds;
+      const allContractsExpired =
+        nextSummary.redeemedKeys.length > 0
+          ? nextSummary.activeKeys.length === 0
+          : nextRemainingSeconds <= 0;
 
       if (!prev.isRunning) {
-        if (nextRemainingSeconds !== prev.remainingSeconds) {
+        const keysChanged =
+          newlyExpiredKeys.length > 0 ||
+          updatedKeys.some((k, idx) => k.remainingSeconds !== prevKeys[idx]?.remainingSeconds);
+        if (keysChanged) {
+          setAccessKeys(updatedKeys);
+        }
+        if (
+          nextRemainingSeconds !== prev.remainingSeconds ||
+          nextSummary.totalActiveStake !== prev.activeStakeAmount
+        ) {
           setNodeState((curr) => ({
             ...curr,
+            activeStakeAmount:
+              nextSummary.redeemedKeys.length > 0
+                ? nextSummary.totalActiveStake
+                : curr.activeStakeAmount,
+            activeKeyCode:
+              nextSummary.latestRedeemedCode ?? curr.activeKeyCode,
             remainingSeconds: nextRemainingSeconds,
           }));
-          if (contractExpired) {
-            appendLog(
-              'warning',
-              'Masa Berlaku Validasi 40.000.000 detik telah habis · kontrak selesai.'
-            );
-            showToast('Masa kontrak 40.000.000 detik telah berakhir.');
-          }
+        }
+        for (const expKey of newlyExpiredKeys) {
+          appendLog(
+            'warning',
+            `Kontrak Access Key ${expKey.code} (Stake ${expKey.stakeAmount.toFixed(2)} BossX) berdurasi 40.000.000 detik telah berakhir (selesai tanpa pengembalian pokok).`
+          );
+        }
+        if (newlyExpiredKeys.length > 0) {
+          showToast(
+            allContractsExpired
+              ? 'Seluruh masa kontrak 40.000.000 detik telah berakhir.'
+              : 'Kontrak 1 Access Key telah berakhir.'
+          );
         }
         return;
       }
@@ -95,26 +159,43 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
       const sixAmBoundary = findFirstSixAmAfter(fromMs, nowMs);
 
       if (sixAmBoundary !== null) {
-        const contractEndAtMs =
-          prev.contractStartedAt !== null
-            ? prev.contractStartedAt + CONTRACT_DURATION_SECONDS * 1000
-            : sixAmBoundary;
-        const effectiveStopMs = Math.min(sixAmBoundary, contractEndAtMs);
-        const validSeconds = Math.max(
-          0,
-          Math.floor((effectiveStopMs - fromMs) / 1000)
+        const accrued = advanceMultiKeyRewardSeconds({
+          prev,
+          keys: prevKeys,
+          fromMs,
+          toMs: sixAmBoundary,
+        });
+        const flushedKeys = refreshAccessKeysRemaining(
+          flushKeysSessionToPending(accrued.updatedKeys),
+          nowMs
         );
-        const accrued = advanceRewardSeconds(prev, validSeconds);
-        const finalPending = accrued.pendingReward + accrued.sessionReward;
-
+        const sixAmSummary = summarizeAccessKeys(accrued.updatedKeys, sixAmBoundary);
+        const finalPending = Number(
+          (accrued.pendingReward + accrued.sessionReward).toFixed(10)
+        );
         const nextAutoClaimCount = prev.autoClaimCount + accrued.autoClaimedCycles;
-        const nextTotalAutoClaimed =
-          prev.totalAutoClaimed + accrued.autoClaimedTotal + accrued.sessionReward;
+        const nextTotalAutoClaimed = Number(
+          (
+            prev.totalAutoClaimed +
+            accrued.autoClaimedTotal +
+            accrued.expiredFlushedTotal +
+            accrued.sessionReward
+          ).toFixed(10)
+        );
 
+        setAccessKeys(flushedKeys);
         setNodeState({
           ...prev,
+          activeKeyCode: nextSummary.latestRedeemedCode ?? prev.activeKeyCode,
+          activeStakeAmount:
+            nextSummary.redeemedKeys.length > 0
+              ? nextSummary.totalActiveStake
+              : prev.activeStakeAmount,
           isRunning: false,
-          remainingSeconds: nextRemainingSeconds,
+          remainingSeconds:
+            nextSummary.redeemedKeys.length > 0
+              ? nextSummary.maxRemainingSeconds
+              : sixAmSummary.maxRemainingSeconds,
           sessionReward: 0,
           pendingReward: finalPending,
           autoClaimSeconds: 60,
@@ -123,6 +204,17 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
           lastTickAt: sixAmBoundary,
           lastStoppedAtMs: sixAmBoundary,
         });
+
+        for (const expKey of newlyExpiredKeys) {
+          appendLog(
+            'warning',
+            `Kontrak Access Key ${expKey.code} (Stake ${expKey.stakeAmount.toFixed(2)} BossX) berdurasi 40.000.000 detik telah berakhir (selesai tanpa pengembalian pokok).`
+          );
+        }
+
+        if (accrued.keyBreakdowns.length > 0) {
+          appendAutoClaimLogs(accrued.keyBreakdowns);
+        }
 
         appendLog(
           'warning',
@@ -136,55 +228,81 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
       }
 
       const elapsedSeconds = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
-      if (elapsedSeconds === 0 && !contractExpired) {
+      if (elapsedSeconds === 0 && !allContractsExpired && newlyExpiredKeys.length === 0) {
         return;
       }
 
-      const maxRewardSeconds = prev.remainingSeconds;
-      const validRewardSeconds = Math.min(elapsedSeconds, maxRewardSeconds);
-      const accrued = advanceRewardSeconds(prev, validRewardSeconds);
+      const accrued = advanceMultiKeyRewardSeconds({
+        prev,
+        keys: prevKeys,
+        fromMs,
+        toMs: nowMs,
+      });
+      const finalKeys = allContractsExpired
+        ? flushKeysSessionToPending(accrued.updatedKeys)
+        : accrued.updatedKeys;
       const nextAutoClaimCount = prev.autoClaimCount + accrued.autoClaimedCycles;
-      const nextTotalAutoClaimed =
-        prev.totalAutoClaimed + accrued.autoClaimedTotal;
+      const nextTotalAutoClaimed = Number(
+        (
+          prev.totalAutoClaimed +
+          accrued.autoClaimedTotal +
+          accrued.expiredFlushedTotal +
+          (allContractsExpired ? accrued.sessionReward : 0)
+        ).toFixed(10)
+      );
 
+      setAccessKeys(finalKeys);
       setNodeState({
         ...prev,
-        isRunning: !contractExpired,
+        activeKeyCode: nextSummary.latestRedeemedCode ?? prev.activeKeyCode,
+        activeStakeAmount:
+          nextSummary.redeemedKeys.length > 0
+            ? nextSummary.totalActiveStake
+            : prev.activeStakeAmount,
+        isRunning: !allContractsExpired,
         remainingSeconds: nextRemainingSeconds,
-        sessionReward: contractExpired ? 0 : accrued.sessionReward,
-        pendingReward: contractExpired
-          ? accrued.pendingReward + accrued.sessionReward
+        sessionReward: allContractsExpired ? 0 : accrued.sessionReward,
+        pendingReward: allContractsExpired
+          ? Number((accrued.pendingReward + accrued.sessionReward).toFixed(10))
           : accrued.pendingReward,
-        autoClaimSeconds: contractExpired ? 60 : accrued.autoClaimSeconds,
+        autoClaimSeconds: allContractsExpired ? 60 : accrued.autoClaimSeconds,
         autoClaimCount: nextAutoClaimCount,
         totalAutoClaimed: nextTotalAutoClaimed,
         lastTickAt: nowMs,
       });
 
-      if (contractExpired) {
+      for (const expKey of newlyExpiredKeys) {
         appendLog(
           'warning',
-          'Masa Berlaku Validasi 40.000.000 detik telah habis · kontrak selesai.'
+          `Kontrak Access Key ${expKey.code} (Stake ${expKey.stakeAmount.toFixed(2)} BossX) berdurasi 40.000.000 detik telah berakhir (selesai tanpa pengembalian pokok).`
         );
-        showToast('Masa kontrak 40.000.000 detik telah berakhir.');
+      }
+
+      if (accrued.keyBreakdowns.length > 0) {
+        appendAutoClaimLogs(accrued.keyBreakdowns);
+      }
+
+      if (allContractsExpired) {
+        appendLog(
+          'warning',
+          'Seluruh masa berlaku validasi 40.000.000 detik telah habis · semua kontrak selesai.'
+        );
+        showToast('Seluruh masa kontrak 40.000.000 detik telah berakhir.');
         return;
       }
 
-      if (accrued.autoClaimedCycles > 0) {
-        const startMin = String(prev.autoClaimCount + 1).padStart(2, '0');
-        const endMin = String(nextAutoClaimCount).padStart(2, '0');
-        const cycleTag =
-          accrued.autoClaimedCycles === 1 ? `#${endMin}` : `#${startMin}-#${endMin}`;
-
-        appendLog(
-          'success',
-          `Auto-claim cycle ${cycleTag} done +${accrued.autoClaimedTotal.toFixed(8)} BossX dipindahkan ke Reward Validasi · #${nextTotalAutoClaimed.toFixed(8)} BossX`
+      if (newlyExpiredKeys.length > 0) {
+        showToast(
+          `Kontrak ${newlyExpiredKeys.length} Access Key berakhir. Slot lain yang masih aktif tetap berjalan.`
         );
       }
 
       tickCountRef.current += 1;
       const tickNum = tickCountRef.current;
-      const rewardRate = calculateRewardPerSecond(prev.activeStakeAmount);
+      const rewardRate =
+        nextSummary.redeemedKeys.length > 0
+          ? nextSummary.totalRewardPerSecond
+          : calculateRewardPerSecond(prev.activeStakeAmount);
       const hashrateVal = 46.2 + Math.random() * 4.5;
       const hashrate = hashrateVal.toFixed(2);
       const latency = Math.floor(14 + Math.random() * 19);
@@ -195,7 +313,7 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
         const fanRpm = Math.floor(3950 + Math.random() * 350);
         appendLog(
           'info',
-          `Engine stats · avg=${hashrate} MH/s · accepted=${acceptedTotal} (100.0%) · ping=${latency}ms · temp=${temp}°C · fan=${fanRpm} RPM · pending=${accrued.pendingReward.toFixed(8)} BossX`
+          `Engine stats · slots=${nextSummary.activeKeys.length}/${MAX_ACCESS_KEYS} · avg=${hashrate} MH/s · accepted=${acceptedTotal} (100.0%) · ping=${latency}ms · temp=${temp}°C · fan=${fanRpm} RPM · pending=${accrued.pendingReward.toFixed(8)} BossX`
         );
       } else if (tickNum % 9 === 0) {
         blockHeightRef.current += 1;
@@ -221,6 +339,7 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
     nodeState.isRunning,
     hasContractTimeRemaining,
     appendLog,
+    appendAutoClaimLogs,
     showToast,
   ]);
 
@@ -228,15 +347,15 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
     (
       stakeAmount: number
     ): {ok: boolean; message: string; keyItem?: AccessKeyItem} => {
-      if (accessKeysRef.current.length >= 1) {
+      if (accessKeysRef.current.length >= MAX_ACCESS_KEYS) {
         appendLog(
           'error',
-          'Pembelian Access Key ditolak · batas 1 akun hanya 1 Access Key.'
+          `Pembelian Access Key ditolak · batas maksimal ${MAX_ACCESS_KEYS} Access Key per akun telah tercapai.`
         );
-        showToast('Batas 1 akun hanya 1 Access Key.');
+        showToast(`Batas maksimal ${MAX_ACCESS_KEYS} Access Key per akun tercapai.`);
         return {
           ok: false,
-          message: 'Setiap akun hanya dapat membeli 1 Access Key.',
+          message: `Setiap akun maksimal memiliki ${MAX_ACCESS_KEYS} Access Key.`,
         };
       }
 
@@ -265,6 +384,7 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
         };
       }
 
+      const slotNumber = accessKeysRef.current.length + 1;
       const newKey: AccessKeyItem = {
         id: `${Date.now()}-${getRandomHex(6)}`,
         code: generateAccessKeyCode(25),
@@ -272,23 +392,32 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
         fee,
         status: 'unused',
         createdAt: formatLogTimestamp(new Date()),
+        contractStartedAt: null,
+        remainingSeconds: CONTRACT_DURATION_SECONDS,
+        hasStarted: false,
+        autoClaimSeconds: 60,
+        autoClaimCount: 0,
+        totalAutoClaimed: 0,
+        sessionReward: 0,
       };
 
       setNodeState((prev) => ({
         ...prev,
         bossxBalance: Number(Math.max(0, prev.bossxBalance - totalCost).toFixed(8)),
       }));
-      setAccessKeys([newKey]);
+      setAccessKeys((prev) => [...prev, newKey]);
 
       const ratePerSec = calculateRewardPerSecond(stakeAmount);
       appendLog(
         'success',
-        `Beli Access Key berhasil · code=${newKey.code} · stake=${stakeAmount.toFixed(2)} BossX · fee=1.00 BossX · rate=${ratePerSec.toFixed(8)} BossX/dtk`
+        `Beli Access Key #${slotNumber}/${MAX_ACCESS_KEYS} berhasil · code=${newKey.code} · stake=${stakeAmount.toFixed(2)} BossX · fee=1.00 BossX · rate=+${ratePerSec.toFixed(8)} BossX/dtk`
       );
-      showToast('Access Key 25 karakter berhasil dibeli.');
+      showToast(
+        `Access Key #${slotNumber} (${newKey.stakeAmount.toFixed(2)} BossX) berhasil dibeli.`
+      );
       return {
         ok: true,
-        message: `Access Key berhasil dibuat dengan stake ${stakeAmount.toFixed(2)} BossX (fee 1.00 BossX).`,
+        message: `Access Key #${slotNumber}/${MAX_ACCESS_KEYS} berhasil dibuat dengan stake ${stakeAmount.toFixed(2)} BossX (fee 1.00 BossX).`,
         keyItem: newKey,
       };
     },
@@ -309,15 +438,17 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
         };
       }
 
-      if (nodeStateRef.current.activeKeyCode) {
+      const redeemedCount = accessKeysRef.current.filter(
+        (item) => item.status === 'redeemed'
+      ).length;
+      if (redeemedCount >= MAX_ACCESS_KEYS) {
         appendLog(
           'error',
-          'Redeem ditolak · akun sudah memiliki kontrak Access Key aktif.'
+          `Redeem ditolak · batas maksimal ${MAX_ACCESS_KEYS} Access Key terpasang sudah tercapai.`
         );
         return {
           ok: false,
-          message:
-            'Akun ini sudah memiliki Access Key aktif (batas 1 akun 1 key).',
+          message: `Akun ini sudah memiliki ${MAX_ACCESS_KEYS} Access Key terpasang (batas maksimal 5 key).`,
         };
       }
 
@@ -349,48 +480,171 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
         };
       }
 
-      const nowText = formatLogTimestamp(new Date());
-      setAccessKeys((prev) =>
-        prev.map((item) =>
-          item.id === existingKey.id
-            ? {...item, status: 'redeemed', redeemedAt: nowText}
-            : item
-        )
+      const now = new Date();
+      const nowMs = now.getTime();
+      const nowText = formatLogTimestamp(now);
+      const prev = nodeStateRef.current;
+      const prevKeys = accessKeysRef.current;
+
+      // If node is currently running, advance rewards accrued under the previous key set up to nowMs (or 06:00:00 if crossed)
+      let workingState = prev;
+      let workingKeys = prevKeys;
+      let shouldAutoJoinRunning = false;
+
+      if (prev.isRunning) {
+        const fromMs = prev.lastTickAt ?? nowMs;
+        const sixAmBoundary = findFirstSixAmAfter(fromMs, nowMs);
+        if (sixAmBoundary !== null) {
+          const accrued = advanceMultiKeyRewardSeconds({
+            prev,
+            keys: prevKeys,
+            fromMs,
+            toMs: sixAmBoundary,
+          });
+          workingKeys = flushKeysSessionToPending(accrued.updatedKeys);
+          if (accrued.keyBreakdowns.length > 0) {
+            appendAutoClaimLogs(accrued.keyBreakdowns);
+          }
+          appendLog(
+            'warning',
+            `Auto-stop harian pukul 06:00:00 tercapai · validasi berhenti otomatis · ${accrued.sessionReward.toFixed(8)} BossX dipindah ke Reward Validasi · Masa Berlaku Validasi tetap berjalan mundur`,
+            new Date(sixAmBoundary)
+          );
+          workingState = {
+            ...prev,
+            isRunning: false,
+            sessionReward: 0,
+            pendingReward: Number(
+              (accrued.pendingReward + accrued.sessionReward).toFixed(10)
+            ),
+            autoClaimSeconds: 60,
+            autoClaimCount: prev.autoClaimCount + accrued.autoClaimedCycles,
+            totalAutoClaimed: Number(
+              (
+                prev.totalAutoClaimed +
+                accrued.autoClaimedTotal +
+                accrued.expiredFlushedTotal +
+                accrued.sessionReward
+              ).toFixed(10)
+            ),
+            lastTickAt: sixAmBoundary,
+            lastStoppedAtMs: sixAmBoundary,
+          };
+          shouldAutoJoinRunning = false;
+        } else {
+          const accrued = advanceMultiKeyRewardSeconds({
+            prev,
+            keys: prevKeys,
+            fromMs,
+            toMs: nowMs,
+          });
+          workingKeys = accrued.updatedKeys;
+          if (accrued.keyBreakdowns.length > 0) {
+            appendAutoClaimLogs(accrued.keyBreakdowns);
+          }
+          workingState = {
+            ...prev,
+            sessionReward: accrued.sessionReward,
+            pendingReward: accrued.pendingReward,
+            autoClaimSeconds: accrued.autoClaimSeconds,
+            autoClaimCount: prev.autoClaimCount + accrued.autoClaimedCycles,
+            totalAutoClaimed: Number(
+              (
+                prev.totalAutoClaimed +
+                accrued.autoClaimedTotal +
+                accrued.expiredFlushedTotal
+              ).toFixed(10)
+            ),
+            lastTickAt: nowMs,
+          };
+          shouldAutoJoinRunning = true;
+        }
+      }
+
+      const syncedAutoClaimSeconds = shouldAutoJoinRunning
+        ? Math.min(60, Math.max(1, Math.floor(workingState.autoClaimSeconds || 60)))
+        : 60;
+
+      const nextKeys = refreshAccessKeysRemaining(
+        workingKeys.map((item) => {
+          if (item.id === existingKey.id) {
+            return {
+              ...item,
+              status: 'redeemed' as const,
+              redeemedAt: nowText,
+              contractStartedAt: shouldAutoJoinRunning ? nowMs : null,
+              remainingSeconds: CONTRACT_DURATION_SECONDS,
+              hasStarted: shouldAutoJoinRunning,
+              autoClaimSeconds: syncedAutoClaimSeconds,
+              autoClaimCount: 0,
+              totalAutoClaimed: 0,
+              sessionReward: 0,
+            };
+          }
+          if (
+            shouldAutoJoinRunning &&
+            item.status === 'redeemed' &&
+            item.hasStarted &&
+            (item.remainingSeconds ?? CONTRACT_DURATION_SECONDS) > 0
+          ) {
+            return {
+              ...item,
+              autoClaimSeconds: syncedAutoClaimSeconds,
+            };
+          }
+          return item;
+        }),
+        nowMs
       );
 
-      setNodeState((prev) => ({
-        ...prev,
+      const nextSummary = summarizeAccessKeys(nextKeys, nowMs);
+      setAccessKeys(nextKeys);
+      setNodeState({
+        ...workingState,
         activeKeyCode: cleaned,
-        activeStakeAmount: existingKey.stakeAmount,
-        isRunning: false,
-        hasStarted: false,
-        contractStartedAt: null,
-        remainingSeconds: CONTRACT_DURATION_SECONDS,
-        sessionReward: 0,
-        autoClaimSeconds: 60,
-        autoClaimCount: 0,
-        totalAutoClaimed: 0,
-        lastTickAt: null,
-        lastStoppedAtMs: null,
-        dailyActivations: [],
-      }));
+        activeStakeAmount: nextSummary.totalActiveStake,
+        isRunning: shouldAutoJoinRunning,
+        hasStarted: nextSummary.anyHasStarted || workingState.hasStarted,
+        contractStartedAt: nextSummary.earliestStartedAt ?? workingState.contractStartedAt,
+        remainingSeconds: nextSummary.maxRemainingSeconds,
+      });
+
+      const keySlotNumber = nextSummary.redeemedKeys.length;
+      if (shouldAutoJoinRunning) {
+        appendLog(
+          'success',
+          `Redeem Access Key #${keySlotNumber}/${MAX_ACCESS_KEYS} (${cleaned}) berhasil · stake=${existingKey.stakeAmount.toFixed(2)} BossX · otomatis bergabung ke validasi berjalan (sinkron auto-claim ${syncedAutoClaimSeconds}s) · total stake aktif=${nextSummary.totalActiveStake.toFixed(2)} BossX · rate=${nextSummary.totalRewardPerSecond.toFixed(8)} BossX/dtk`
+        );
+        showToast(
+          `Redeem Access Key #${keySlotNumber} berhasil dan langsung berjalan!`
+        );
+        return {
+          ok: true,
+          message: `Redeem berhasil (#${keySlotNumber}/${MAX_ACCESS_KEYS}). Slot baru otomatis bergabung ke validasi aktif.`,
+        };
+      }
+
       appendLog(
         'success',
-        `Redeem Access Key ${cleaned} berhasil · stake=${existingKey.stakeAmount.toFixed(2)} BossX · kontrak 40.000.000 detik siap · klik Power ON`
+        `Redeem Access Key #${keySlotNumber}/${MAX_ACCESS_KEYS} (${cleaned}) berhasil · stake=${existingKey.stakeAmount.toFixed(2)} BossX · kontrak 40.000.000 detik siap · klik Power ON`
       );
-      showToast('Redeem berhasil! Klik tombol Power untuk memulai validasi.');
+      showToast('Redeem berhasil! Klik tombol Power ON untuk memulai seluruh slot aktif.');
       return {
         ok: true,
-        message: 'Redeem berhasil. Klik tombol Power pada dial untuk memulai.',
+        message: `Redeem berhasil (#${keySlotNumber}/${MAX_ACCESS_KEYS}). Klik tombol Power ON pada dial untuk menjalankan semua slot aktif.`,
       };
     },
-    [appendLog, showToast]
+    [appendLog, appendAutoClaimLogs, showToast]
   );
 
   const handleToggleRunning = useCallback(() => {
     const prev = nodeStateRef.current;
+    const now = new Date();
+    const nowMs = now.getTime();
+    const refreshedKeys = refreshAccessKeysRemaining(accessKeysRef.current, nowMs);
+    const summary = summarizeAccessKeys(refreshedKeys, nowMs);
 
-    if (!prev.activeKeyCode) {
+    if (summary.redeemedKeys.length === 0 && !prev.activeKeyCode) {
       appendLog(
         'warning',
         'Power ON ditunda · belum ada Access Key yang di-redeem pada akun ini.'
@@ -408,7 +662,6 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
       return;
     }
 
-    const now = new Date();
     if (
       now.getHours() === 6 &&
       now.getMinutes() === 0 &&
@@ -424,22 +677,74 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
       return;
     }
 
-    const nowMs = now.getTime();
-    const currentRemaining = prev.hasStarted
-      ? computeContractRemainingSeconds(prev.contractStartedAt, nowMs)
-      : CONTRACT_DURATION_SECONDS;
+    const activeSlotCount = summary.activeKeys.length;
+    const hasLegacyRemaining =
+      summary.redeemedKeys.length === 0 && prev.remainingSeconds > 0;
 
-    if (currentRemaining <= 0) {
+    if (activeSlotCount === 0 && !hasLegacyRemaining) {
       appendLog(
         'error',
-        'Worker start aborted · masa kontrak 40.000.000 detik telah habis.'
+        'Worker start aborted · seluruh masa kontrak Access Key (40.000.000 detik) telah habis.'
       );
-      showToast('Durasi kontrak Access Key sudah habis.');
+      showToast('Seluruh durasi kontrak Access Key sudah habis.');
       return;
     }
 
-    const isFirstStart = !prev.hasStarted;
-    const rewardRate = calculateRewardPerSecond(prev.activeStakeAmount);
+    // Start fresh 40,000,000s countdown on any newly-redeemed slot whose contract hasn't started yet
+    let newlyStartedCount = 0;
+    const startedKeys = refreshedKeys.map((key) => {
+      if (key.status !== 'redeemed') return key;
+      const rem = key.remainingSeconds ?? CONTRACT_DURATION_SECONDS;
+      if (rem <= 0) return key;
+      if (!key.hasStarted || !key.contractStartedAt) {
+        newlyStartedCount += 1;
+        return {
+          ...key,
+          hasStarted: true,
+          contractStartedAt: nowMs,
+          remainingSeconds: CONTRACT_DURATION_SECONDS,
+          autoClaimSeconds: 60,
+          autoClaimCount: 0,
+          totalAutoClaimed: 0,
+          sessionReward: 0,
+        };
+      }
+      return {
+        ...key,
+        autoClaimSeconds:
+          typeof key.autoClaimSeconds === 'number' && key.autoClaimSeconds > 0
+            ? Math.min(60, Math.max(1, Math.floor(key.autoClaimSeconds)))
+            : 60,
+        autoClaimCount:
+          typeof key.autoClaimCount === 'number' && key.autoClaimCount >= 0
+            ? Math.floor(key.autoClaimCount)
+            : 0,
+        totalAutoClaimed:
+          typeof key.totalAutoClaimed === 'number' && key.totalAutoClaimed >= 0
+            ? key.totalAutoClaimed
+            : 0,
+        sessionReward:
+          typeof key.sessionReward === 'number' && key.sessionReward >= 0
+            ? key.sessionReward
+            : 0,
+      };
+    });
+
+    const startedSummary = summarizeAccessKeys(startedKeys, nowMs);
+    const currentRemaining =
+      startedSummary.redeemedKeys.length > 0
+        ? startedSummary.maxRemainingSeconds
+        : prev.remainingSeconds;
+    const totalActiveStake =
+      startedSummary.redeemedKeys.length > 0
+        ? startedSummary.totalActiveStake
+        : prev.activeStakeAmount;
+    const rewardRate =
+      startedSummary.redeemedKeys.length > 0
+        ? startedSummary.totalRewardPerSecond
+        : calculateRewardPerSecond(prev.activeStakeAmount);
+
+    const isFirstStart = !prev.hasStarted && !summary.anyHasStarted;
 
     let delaySeconds = 0;
     if (!isFirstStart && prev.lastStoppedAtMs !== null) {
@@ -461,30 +766,38 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
       estimatedMissedReward,
     };
 
+    setAccessKeys(startedKeys);
     setNodeState((curr) => ({
       ...curr,
+      activeKeyCode: startedSummary.latestRedeemedCode ?? curr.activeKeyCode,
+      activeStakeAmount: totalActiveStake,
       isRunning: true,
       hasStarted: true,
-      contractStartedAt: curr.contractStartedAt ?? nowMs,
+      contractStartedAt:
+        startedSummary.earliestStartedAt ?? curr.contractStartedAt ?? nowMs,
       remainingSeconds: currentRemaining,
       lastTickAt: nowMs,
       lastStoppedAtMs: null,
       dailyActivations: [...curr.dailyActivations, activationRecord].slice(-90),
     }));
 
+    const slotLabel = `${startedSummary.activeKeys.length || 1} slot aktif`;
+
     if (isFirstStart) {
       appendLog(
         'info',
-        `Power ON pertama kali · kontrak 40.000.000 detik mulai berjalan mundur tanpa henti · rate=${rewardRate.toFixed(8)} BossX/dtk`
+        `Power ON pertama kali · ${slotLabel} · total stake=${totalActiveStake.toFixed(2)} BossX · kontrak 40.000.000 detik mulai berjalan mundur · rate=${rewardRate.toFixed(8)} BossX/dtk`
       );
     } else {
       const delayInfo =
         delaySeconds > 0
           ? ` · terlambat ${formatDelayDuration(delaySeconds)}`
           : ' · tepat waktu';
+      const newSlotNote =
+        newlyStartedCount > 0 ? ` · +${newlyStartedCount} slot baru dimulai` : '';
       appendLog(
         'info',
-        `Power ON · aktivasi ulang validasi${delayInfo} · sisa kontrak ${currentRemaining.toLocaleString('id-ID')} detik · rate=${rewardRate.toFixed(8)} BossX/dtk`
+        `Power ON · aktivasi ulang validasi (${slotLabel}${newSlotNote})${delayInfo} · total stake=${totalActiveStake.toFixed(2)} BossX · rate=${rewardRate.toFixed(8)} BossX/dtk`
       );
     }
     appendLog(
@@ -493,7 +806,7 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
     );
 
     showToast(
-      'Validasi Master Access BossX dimulai (berhenti otomatis pukul 06:00:00).'
+      `Validasi BossX (${slotLabel}) dimulai (berhenti otomatis pukul 06:00:00).`
     );
   }, [appendLog, showToast]);
 
@@ -784,9 +1097,11 @@ export function useMasternodeEngine({showToast}: UseMasternodeEngineOptions) {
     showToast('Log engine dibersihkan.');
   }, [showToast]);
 
-  const activeRewardPerSecond = calculateRewardPerSecond(
-    nodeState.activeStakeAmount
-  );
+  const activeKeySummary = summarizeAccessKeys(accessKeys);
+  const activeRewardPerSecond =
+    activeKeySummary.redeemedKeys.length > 0
+      ? activeKeySummary.totalRewardPerSecond
+      : calculateRewardPerSecond(nodeState.activeStakeAmount);
 
   const hasProactiveAlert =
     !nodeState.isRunning &&

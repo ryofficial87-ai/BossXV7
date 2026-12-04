@@ -43,6 +43,13 @@ export interface AccessKeyItem {
   status: AccessKeyStatus;
   createdAt: string;
   redeemedAt?: string;
+  contractStartedAt?: number | null;
+  remainingSeconds?: number;
+  hasStarted?: boolean;
+  autoClaimSeconds?: number;
+  autoClaimCount?: number;
+  totalAutoClaimed?: number;
+  sessionReward?: number;
 }
 
 export interface DailyActivationRecord {
@@ -143,6 +150,43 @@ export interface ReferralRecord {
   rewardStatus: 'pending' | 'claimed';
   createdAtMs: number;
   createdAtText: string;
+}
+
+export interface ReferralBonusRecord {
+  id: string;
+  refereeUid: string;
+  refereeValidatorUid: string;
+  refereeDisplayName: string;
+  referrerUid: string;
+  referrerValidatorUid: string;
+  referrerDisplayName: string;
+  slotIndex: number;
+  keyId: string;
+  keyCode: string;
+  stakeAmount: number;
+  rewardBossx: number;
+  rewardStatus: 'pending' | 'claimed';
+  createdAtMs: number;
+  createdAtText: string;
+}
+
+export interface RegisteredValidatorRecord {
+  uid: string;
+  validatorUid: string;
+  displayName: string;
+  username: string;
+  email: string;
+  authProvider: 'google' | 'email' | 'username';
+  createdAtMs: number;
+  createdAtText: string;
+  referrerUid: string;
+  referrerValidatorUid: string;
+  referrerDisplayName: string;
+  refereeStakeAmount: number;
+  accessKeyCount?: number;
+  totalBonusBossx?: number;
+  isSuspectedSelfReferral?: boolean;
+  rewardStatus: 'pending' | 'claimed' | 'none';
 }
 
 export type InternalMarketPair = 'BOSSX/USDT' | 'BTC/USDT';
@@ -248,6 +292,8 @@ export interface AgentTelemetryPayload {
     purchasedAt: string;
     redeemedAt: string | null;
   } | null;
+  accessKeysCount?: number;
+  activeContractsCount?: number;
   activeKeyCode: string | null;
   activeStakeAmount: number;
   rewardPerSecond: number;
@@ -359,4 +405,33 @@ export interface SquarePostRecord {
   assetTag: SquareAssetTag;
   visibility: 'public';
   createdAtMs: number;
+}
+
+export type ChatChannelId = 'umum' | 'market' | 'node' | 'p2p';
+
+export interface ChatMessageRecord {
+  id: string;
+  channelId: ChatChannelId;
+  authorUid: string;
+  authorValidatorUid: string;
+  authorDisplayName: string;
+  authorPhotoURL: string;
+  authorIsOwner: boolean;
+  content: string;
+  replyToId: string;
+  replyToAuthorUid: string;
+  replyToSnippet: string;
+  visibility: 'public';
+  createdAtMs: number;
+}
+
+export interface ChatPinRecord {
+  channelId: ChatChannelId;
+  messageId: string;
+  authorValidatorUid: string;
+  authorDisplayName: string;
+  content: string;
+  pinnedByUid: string;
+  visibility: 'public';
+  updatedAtMs: number;
 }

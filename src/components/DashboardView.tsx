@@ -1,7 +1,12 @@
 import {Gift, KeyRound, Lock, Wallet} from 'lucide-react';
 import {useEffect, useState, type FormEvent} from 'react';
-import type {EngineLogEntry} from '../types/masternode';
+import type {AccessKeyItem, EngineLogEntry} from '../types/masternode';
 import type {NavMenuId} from '../types/navigation';
+import {
+  MAX_ACCESS_KEYS,
+  getKeyRemainingSeconds,
+  summarizeAccessKeys,
+} from '../utils/masternodeEngine';
 import {BossXLogoMark} from './BossXLogo';
 import {BreakingNewsTicker} from './BreakingNewsTicker';
 import {CipherWheel} from './CipherWheel';
@@ -12,6 +17,7 @@ import {RunningValidatorIcon} from './RunningValidatorIcon';
 import {ValidatorInfoPanel} from './ValidatorInfoPanel';
 
 interface DashboardViewProps {
+  accessKeys?: AccessKeyItem[];
   activeKeyCode: string | null;
   activeStakeAmount: number;
   rewardPerSecond: number;
@@ -50,6 +56,7 @@ function getSecondsUntilNextSixAm(now: Date): number {
 }
 
 export function DashboardView({
+  accessKeys = [],
   activeKeyCode,
   activeStakeAmount,
   rewardPerSecond,
@@ -86,11 +93,17 @@ export function DashboardView({
     return () => window.clearInterval(timer);
   }, []);
 
-  const hasActiveKey = Boolean(activeKeyCode);
+  const keySummary = summarizeAccessKeys(accessKeys);
+  const redeemedCount = keySummary.redeemedKeys.length;
+  const hasReachedRedeemLimit = redeemedCount >= MAX_ACCESS_KEYS;
+  const hasAnyActiveContract =
+    keySummary.activeKeys.length > 0 ||
+    (redeemedCount === 0 && Boolean(activeKeyCode) && remainingSeconds > 0);
+  const unusedReadyKey = keySummary.unusedKeys[0] ?? null;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (hasActiveKey) return;
+    if (hasReachedRedeemLimit) return;
     const result = onRedeemKey(keyInput);
     if (result.ok) {
       setRedeemFeedback({type: 'success', text: result.message});
@@ -112,12 +125,17 @@ export function DashboardView({
         aria-label="Dashboard Master Access BossX"
         className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2 xl:grid-cols-4"
       >
-        {/* 1. Redeem Access Key */}
+        {/* 1. Redeem Access Key (Up to 5 Slots) */}
         <article className="bossx-surface flex flex-col justify-between rounded-2xl p-4 sm:p-6">
           <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 pb-4 dark:border-white/[0.08]">
-            <h2 className="truncate font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              Redeem Access Key
-            </h2>
+            <div className="min-w-0">
+              <h2 className="truncate font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                Redeem Access Key
+              </h2>
+              <p className="mt-0.5 font-mono text-[11px] font-semibold text-[#9A7426] dark:text-[#E8C76A] tabular-nums">
+                Slot Terpasang: {redeemedCount}/{MAX_ACCESS_KEYS}
+              </p>
+            </div>
             <span
               aria-hidden="true"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#C9A24D]/35 bg-[#C9A24D]/10 text-[#9A7426] dark:border-[#E2BC5E]/30 dark:bg-[#E2BC5E]/12 dark:text-[#E8C76A]"
@@ -126,8 +144,46 @@ export function DashboardView({
             </span>
           </div>
 
-          <div className="my-5 flex flex-1 flex-col justify-center">
-            {activeKeyCode ? (
+          <div className="my-4 flex flex-1 flex-col justify-center">
+            {redeemedCount > 0 ? (
+              <div className="bossx-well rounded-xl px-3.5 py-3">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-medium text-slate-500 dark:text-slate-400">
+                    Total Stake Aktif
+                  </span>
+                  <span className="font-mono font-bold text-emerald-700 dark:text-[#22C55E] tabular-nums">
+                    {keySummary.totalActiveStake.toFixed(2)} BossX
+                  </span>
+                </div>
+
+                <ul className="mt-2.5 max-h-[104px] space-y-1.5 overflow-y-auto pr-0.5">
+                  {keySummary.redeemedKeys.map((slotKey, idx) => {
+                    const remSec = getKeyRemainingSeconds(slotKey);
+                    const isExpired = Boolean(slotKey.hasStarted) && remSec <= 0;
+                    return (
+                      <li
+                        key={slotKey.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-white/80 px-2.5 py-1.5 font-mono text-[11px] dark:border-white/[0.06] dark:bg-[#070B13]"
+                      >
+                        <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                          #{idx + 1} · {slotKey.code.slice(0, 8)}...
+                        </span>
+                        <span
+                          className={`shrink-0 font-semibold tabular-nums ${
+                            isExpired
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-emerald-700 dark:text-[#22C55E]'
+                          }`}
+                        >
+                          {slotKey.stakeAmount.toFixed(0)} BossX
+                          {isExpired ? ' (Habis)' : ''}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : activeKeyCode ? (
               <div className="bossx-well rounded-xl px-4 py-3.5">
                 <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   Access Key Terpasang
@@ -141,14 +197,32 @@ export function DashboardView({
               </div>
             ) : (
               <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                Masukkan 25-karakter kode Access Key Anda untuk mengaktifkan hak validasi harian.
+                Masukkan kode 25 karakter Access Key Anda (maksimal {MAX_ACCESS_KEYS} key per akun). Cukup 1x klik Power ON untuk menjalankan semua slot aktif.
               </p>
+            )}
+
+            {!hasReachedRedeemLimit && unusedReadyKey && !keyInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setKeyInput(unusedReadyKey.code);
+                  setRedeemFeedback(null);
+                }}
+                className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/8 px-3 py-1.5 text-left text-[11px] text-cyan-800 hover:bg-cyan-500/15 dark:border-[#22D3EE]/30 dark:text-[#22D3EE]"
+              >
+                <span className="truncate font-mono font-semibold">
+                  Pakai Key: {unusedReadyKey.code.slice(0, 12)}...
+                </span>
+                <span className="shrink-0 font-mono font-bold tabular-nums">
+                  {unusedReadyKey.stakeAmount.toFixed(0)} BossX
+                </span>
+              </button>
             )}
 
             {redeemFeedback && (
               <p
                 role="status"
-                className={`mt-3 text-xs leading-relaxed ${
+                className={`mt-2.5 text-xs leading-relaxed ${
                   redeemFeedback.type === 'success'
                     ? 'text-emerald-700 dark:text-emerald-400'
                     : 'text-rose-600 dark:text-rose-400'
@@ -168,15 +242,19 @@ export function DashboardView({
                 id="redeem-key-input"
                 type="text"
                 value={keyInput}
-                disabled={hasActiveKey}
+                disabled={hasReachedRedeemLimit}
                 onChange={(e) => {
                   setKeyInput(e.target.value.toUpperCase());
                   if (redeemFeedback) setRedeemFeedback(null);
                 }}
-                placeholder={hasActiveKey ? 'ACCESS KEY TERPASANG' : 'MASUKKAN REDEEM KEY'}
+                placeholder={
+                  hasReachedRedeemLimit
+                    ? `MAKSIMAL ${MAX_ACCESS_KEYS} KEY TERPASANG`
+                    : `MASUKKAN KEY #${redeemedCount + 1}`
+                }
                 autoComplete="off"
                 className={`h-11 w-full rounded-xl border px-3.5 font-mono text-xs font-medium tracking-wider transition-colors duration-150 focus:outline-none ${
-                  hasActiveKey
+                  hasReachedRedeemLimit
                     ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 placeholder:text-slate-400 dark:border-white/[0.06] dark:bg-[#070B13] dark:text-slate-600 dark:placeholder:text-slate-600'
                     : 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-400 focus:border-[#C9A24D] focus:bg-white dark:border-white/[0.1] dark:bg-[#070B13] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-[#E2BC5E] dark:focus:bg-[#0D1526]'
                 }`}
@@ -185,21 +263,27 @@ export function DashboardView({
 
             <button
               type="submit"
-              disabled={hasActiveKey}
-              aria-disabled={hasActiveKey}
+              disabled={hasReachedRedeemLimit}
+              aria-disabled={hasReachedRedeemLimit}
               title={
-                hasActiveKey
-                  ? 'Access Key sudah terpasang (tidak dapat melakukan redeem lagi)'
+                hasReachedRedeemLimit
+                  ? `Batas maksimal ${MAX_ACCESS_KEYS} Access Key per akun sudah terpasang`
                   : undefined
               }
               className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 py-2 font-display text-xs font-bold transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00E5FF] ${
-                hasActiveKey
+                hasReachedRedeemLimit
                   ? 'cursor-not-allowed border border-slate-300/80 bg-slate-200 text-slate-500 dark:border-white/[0.08] dark:bg-[#111829] dark:text-slate-500'
                   : 'bossx-btn-cyan'
               }`}
             >
               <Lock className="h-3.5 w-3.5" />
-              <span>Redeem Now</span>
+              <span>
+                {hasReachedRedeemLimit
+                  ? `Slot Penuh (${MAX_ACCESS_KEYS}/${MAX_ACCESS_KEYS})`
+                  : redeemedCount > 0
+                    ? `Redeem Key #${redeemedCount + 1}`
+                    : 'Redeem Now'}
+              </span>
             </button>
 
             <p className="pt-1 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -378,8 +462,9 @@ export function DashboardView({
 
       {/* Informasi Sistem BossX Validator */}
       <ValidatorInfoPanel
+        accessKeys={accessKeys}
         isRunning={isRunning}
-        hasActiveContract={Boolean(activeKeyCode)}
+        hasActiveContract={hasAnyActiveContract || Boolean(activeKeyCode)}
         hasStarted={hasStarted}
         remainingSeconds={remainingSeconds}
         activeStakeAmount={activeStakeAmount}

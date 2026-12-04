@@ -37,6 +37,8 @@ export interface AgentTelemetryContext {
     purchasedAt: string;
     redeemedAt: string | null;
   } | null;
+  accessKeysCount?: number;
+  activeContractsCount?: number;
   activeKeyCode: string | null;
   activeStakeAmount: number;
   rewardPerSecond: number;
@@ -189,6 +191,8 @@ export function sanitizeTelemetry(raw: unknown): AgentTelemetryContext | null {
               : null,
         }
       : null,
+    accessKeysCount: sanitizeFiniteNumber(obj.accessKeysCount, 0, 5, 0),
+    activeContractsCount: sanitizeFiniteNumber(obj.activeContractsCount, 0, 5, 0),
     activeKeyCode:
       typeof obj.activeKeyCode === 'string'
         ? sanitizeString(obj.activeKeyCode, 64) || null

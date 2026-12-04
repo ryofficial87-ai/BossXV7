@@ -28,84 +28,108 @@ const ALL_ALPHANUM = `${UPPER}${LOWER}${DIGITS}`;
 const RING_SPECS: RingSpec[] = [
   {
     id: 1,
-    radius: 136,
-    innerEdge: 128,
-    outerEdge: 144,
-    charCount: 36,
-    degPerSec: 4.5,
-    fontSizeClass: 'text-[8.5px]',
+    radius: 138.75,
+    innerEdge: 132.5,
+    outerEdge: 145,
+    charCount: 44,
+    degPerSec: 3.5,
+    fontSizeClass: 'text-[7.5px]',
     textColorClass: 'fill-slate-700 dark:fill-slate-200/90',
     bandFillDark: 'rgba(17, 25, 42, 0.92)',
     bandFillLight: 'rgba(241, 245, 249, 0.92)',
   },
   {
     id: 2,
-    radius: 120,
-    innerEdge: 112,
-    outerEdge: 128,
-    charCount: 32,
-    degPerSec: -5.5,
-    fontSizeClass: 'text-[8.5px]',
+    radius: 126.25,
+    innerEdge: 120,
+    outerEdge: 132.5,
+    charCount: 40,
+    degPerSec: -4.5,
+    fontSizeClass: 'text-[7.5px]',
     textColorClass: 'fill-slate-700 dark:fill-slate-200/85',
     bandFillDark: 'rgba(12, 18, 32, 0.96)',
     bandFillLight: 'rgba(226, 232, 240, 0.85)',
   },
   {
     id: 3,
-    radius: 104,
-    innerEdge: 96,
-    outerEdge: 112,
-    charCount: 28,
-    degPerSec: 6.5,
-    fontSizeClass: 'text-[8px]',
+    radius: 113.75,
+    innerEdge: 107.5,
+    outerEdge: 120,
+    charCount: 36,
+    degPerSec: 5.5,
+    fontSizeClass: 'text-[7px]',
     textColorClass: 'fill-slate-700 dark:fill-slate-200/85',
     bandFillDark: 'rgba(18, 27, 45, 0.92)',
     bandFillLight: 'rgba(241, 245, 249, 0.92)',
   },
   {
     id: 4,
-    radius: 88,
-    innerEdge: 80,
-    outerEdge: 96,
-    charCount: 24,
-    degPerSec: -7.5,
-    fontSizeClass: 'text-[8px]',
+    radius: 101.25,
+    innerEdge: 95,
+    outerEdge: 107.5,
+    charCount: 32,
+    degPerSec: -6.5,
+    fontSizeClass: 'text-[7px]',
     textColorClass: 'fill-slate-800 dark:fill-slate-300/85',
     bandFillDark: 'rgba(11, 17, 30, 0.96)',
     bandFillLight: 'rgba(226, 232, 240, 0.85)',
   },
   {
     id: 5,
-    radius: 72,
-    innerEdge: 64,
-    outerEdge: 80,
-    charCount: 20,
-    degPerSec: 8.5,
-    fontSizeClass: 'text-[7.5px]',
+    radius: 88.75,
+    innerEdge: 82.5,
+    outerEdge: 95,
+    charCount: 28,
+    degPerSec: 7.5,
+    fontSizeClass: 'text-[6.5px]',
     textColorClass: 'fill-slate-800 dark:fill-slate-300/80',
     bandFillDark: 'rgba(18, 27, 45, 0.92)',
     bandFillLight: 'rgba(241, 245, 249, 0.92)',
   },
   {
     id: 6,
-    radius: 56,
-    innerEdge: 48,
-    outerEdge: 64,
-    charCount: 16,
-    degPerSec: -9.5,
-    fontSizeClass: 'text-[7.5px]',
+    radius: 76.25,
+    innerEdge: 70,
+    outerEdge: 82.5,
+    charCount: 24,
+    degPerSec: -8.5,
+    fontSizeClass: 'text-[6.5px]',
     textColorClass: 'fill-slate-800 dark:fill-slate-300/80',
     bandFillDark: 'rgba(11, 17, 30, 0.96)',
     bandFillLight: 'rgba(226, 232, 240, 0.85)',
   },
   {
     id: 7,
-    radius: 40,
-    innerEdge: 33,
-    outerEdge: 48,
+    radius: 63.75,
+    innerEdge: 57.5,
+    outerEdge: 70,
+    charCount: 20,
+    degPerSec: 9.5,
+    fontSizeClass: 'text-[6px]',
+    textColorClass: 'fill-slate-800 dark:fill-slate-300/80',
+    bandFillDark: 'rgba(17, 25, 42, 0.95)',
+    bandFillLight: 'rgba(241, 245, 249, 0.95)',
+  },
+  {
+    id: 8,
+    radius: 51.25,
+    innerEdge: 45,
+    outerEdge: 57.5,
+    charCount: 16,
+    degPerSec: -10.5,
+    fontSizeClass: 'text-[6px]',
+    textColorClass: 'fill-slate-800 dark:fill-slate-300/80',
+    bandFillDark: 'rgba(11, 17, 30, 0.96)',
+    bandFillLight: 'rgba(226, 232, 240, 0.85)',
+  },
+  {
+    id: 9,
+    radius: 38.75,
+    innerEdge: 32.5,
+    outerEdge: 45,
     charCount: 12,
-    degPerSec: 10.5,
-    fontSizeClass: 'text-[7px]',
+    degPerSec: 11.5,
+    fontSizeClass: 'text-[5.5px]',
     textColorClass: 'fill-slate-800 dark:fill-slate-300/80',
     bandFillDark: 'rgba(17, 25, 42, 0.95)',
     bandFillLight: 'rgba(241, 245, 249, 0.95)',
@@ -209,7 +233,8 @@ export function CipherWheel({isRunning, onToggle}: CipherWheelProps) {
           const baseOffsetDeg = (j / spec.charCount) * 360;
           let raw = (baseOffsetDeg + ringAngle) % 360;
           if (raw < 0) raw += 360;
-          const diff = raw > 180 ? raw - 360 : raw;
+          // Target 6 o'clock position (180 degrees clockwise from 12 o'clock)
+          const diff = raw - 180;
           const absDiff = Math.abs(diff);
 
           const textEl = charRefs.current[i][j];
@@ -319,7 +344,7 @@ export function CipherWheel({isRunning, onToggle}: CipherWheelProps) {
             <circle cx={center} cy={center} r="145" fill="url(#dialAmbientDepth)" />
           </svg>
 
-          {/* 7 Independent Physical Concentric Rotating Ring Tracks */}
+          {/* 9 Independent Physical Concentric Rotating Ring Tracks */}
           {rings.map((ring, ringIdx) => {
             const count = ring.chars.length;
             const bandThickness = ring.outerEdge - ring.innerEdge;
@@ -419,7 +444,7 @@ export function CipherWheel({isRunning, onToggle}: CipherWheelProps) {
             );
           })}
 
-          {/* Precision 12 o'clock Alignment Reticle, Contact Sparks & Sapphire Sheen */}
+          {/* Precision 6 o'clock Alignment Reticle, Contact Sparks & Sapphire Sheen */}
           <svg
             viewBox="0 0 320 320"
             className="pointer-events-none absolute inset-0 z-10 h-full w-full"
@@ -432,7 +457,7 @@ export function CipherWheel({isRunning, onToggle}: CipherWheelProps) {
                 <stop offset="52%" stopColor="rgba(255,255,255,0)" />
                 <stop offset="100%" stopColor="rgba(255,255,255,0.04)" />
               </linearGradient>
-              <linearGradient id="reticleWindow" x1="0%" y1="0%" x2="0%" y2="100%">
+              <linearGradient id="reticleWindow" x1="0%" y1="100%" x2="0%" y2="0%">
                 <stop
                   offset="0%"
                   stopColor={isRunning ? '#22D3EE' : '#E2BC5E'}
@@ -451,10 +476,10 @@ export function CipherWheel({isRunning, onToggle}: CipherWheelProps) {
               </radialGradient>
             </defs>
 
-            {/* Translucent Vertical Code-Reader Reticle Window at 12 o'clock */}
+            {/* Translucent Vertical Code-Reader Reticle Window at 6 o'clock */}
             <rect
               x={center - 8}
-              y={14}
+              y={192}
               width="16"
               height="114"
               rx="4"
@@ -463,24 +488,24 @@ export function CipherWheel({isRunning, onToggle}: CipherWheelProps) {
               strokeWidth="0.9"
             />
 
-            {/* Precision Gold / Cyan Top Calibration Pointer */}
+            {/* Precision Gold / Cyan Bottom Calibration Pointer */}
             <polygon
-              points={`${center - 4},6 ${center + 4},6 ${center},14`}
+              points={`${center - 4},314 ${center + 4},314 ${center},306`}
               fill={isRunning ? '#22D3EE' : '#E2BC5E'}
             />
             <line
               x1={center}
-              y1={14}
+              y1={193}
               x2={center}
-              y2={127}
+              y2={306}
               stroke={isRunning ? 'rgba(34,211,238,0.55)' : 'rgba(226,188,94,0.4)'}
               strokeWidth="0.85"
               strokeDasharray="2 2"
             />
 
-            {/* Per-Ring Optical Contact Flash Sparks at 12 o'clock intersection */}
+            {/* Per-Ring Optical Contact Flash Sparks at 6 o'clock intersection */}
             {RING_SPECS.map((spec, idx) => {
-              const yPos = center - spec.radius;
+              const yPos = center + spec.radius;
               return (
                 <g
                   key={spec.id}
